@@ -1,59 +1,95 @@
 import streamlit as st
 import pandas as pd
+import plotly.express as px
 import gspread
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 
-st.set_page_config(page_title="Diagnostic Mode", layout="wide")
+# --- PAGE CONFIG ---
+st.set_page_config(page_title="Readings Register", layout="wide")
 
-st.title("🛠️ System Diagnostic Tool")
+# --- CSS STYLING ---
+st.markdown("""
+    <style>
+        .stApp { background-color: #1e120b; color: #ffffff; }
+        [data-testid="stSidebar"] { background-color: #2c1d16; }
+        .vn-blue { color: #00F0FF !important; }
+        .blue-divider { border: 0; height: 1px; background: #00F0FF; margin: 10px 0 !important; }
+    </style>
+""", unsafe_allow_html=True)
 
-# --- DIAGNOSTIC LOGIC ---
-debug_info = []
-secrets_found = "gcp_service_account" in st.secrets
-file_found = os.path.exists("credentials.json")
+# --- USER LIST ---
+users = ["Katelyn", "Thoa", "Ruth", "Sarah", "Tham", "Tina", "Hannah", "hs", "Others"]
 
-if secrets_found:
-    debug_info.append("✅ Streamlit Secrets: Found 'gcp_service_account'")
-else:
-    debug_info.append("❌ Streamlit Secrets: 'gcp_service_account' MISSING")
-
-if file_found:
-    debug_info.append("✅ Local File: 'credentials.json' exists")
-else:
-    debug_info.append("❌ Local File: 'credentials.json' NOT FOUND")
-
-st.write("### Connection Status:")
-for item in debug_info:
-    st.write(item)
-
-# --- ATTEMPT CONNECTION ---
+# --- DATA FETCHING ---
 @st.cache_data(ttl=60)
-def try_connect():
+def fetch_sheet_records():
     try:
-        if secrets_found:
-            gc = gspread.service_account_from_dict(st.secrets["gcp_service_account"])
-            method = "Secrets"
-        elif file_found:
-            gc = gspread.service_account(filename="credentials.json")
-            method = "Local File"
-        else:
-            return None, "No credentials available."
-            
+        # Connect using Streamlit Secrets (Production)
+        gc = gspread.service_account_from_dict(st.secrets["gcp_service_account"])
         sh = gc.open_by_url("https://docs.google.com/spreadsheets/d/1iPxF9ftWROX-_BbBBGKC3rkgRn5QcCIrvcbB3jVoH1g/edit?usp=sharing")
-        worksheet = sh.worksheet("readings-register")
+        worksheet = sh.worksheet("readings-register") 
         data = worksheet.get_all_records()
-        return pd.DataFrame(data), f"Success using {method}"
+        df = pd.DataFrame(data) if data else pd.DataFrame(columns=["Timestamp", "Name", "BibleReference", "ChaptersRead", "GodSpoke", "GodObey", "Phone"])
+        return df, worksheet, "Connected"
     except Exception as e:
-        return None, f"Error: {e}"
+        return pd.DataFrame(), None, f"Error: {e}"
 
-df, msg = try_connect()
+raw_df, target_worksheet, status = fetch_sheet_records()
 
-if df is not None:
-    st.success(f"Connection Successful! ({msg})")
-    st.dataframe(df.head())
+# --- SIDEBAR FORM ---
+st.sidebar.markdown("### 📝 Entry Form <span class='vn-blue'>(Đơn Nhập Liệu)</span>", unsafe_allow_html=True)
+selected_name = st.sidebar.selectbox("User", options=users, key="user_select")
+custom_name = st.sidebar.text_input("Name (Họ và Tên)") if selected_name == "Others" else ""
+
+with st.sidebar.form(key="reading_form", clear_on_submit=True):
+    input_timestamp = datetime.now().strftime("%d-%m-%Y %H:%M:%S")
+    reading_ref = st.text_input("Bible Reference")
+    chapters = st.number_input("Chapters", min_value=0, step=1, value=0)
+    god_spoke = st.text_area("What God spoke / Điều Chúa phán")
+    god_obey = st.text_area("What to obey God / Điều cần vâng lời")
+    submit_button = st.form_submit_button(label="Submit / Gửi")
+
+if submit_button:
+    if target_worksheet:
+        target_worksheet.append_row([input_timestamp, custom_name if selected_name=="Others" else selected_name, reading_ref, int(chapters), god_spoke, god_obey, ""])
+        st.cache_data.clear()
+        st.rerun()
+
+# --- MAIN PAGE ---
+st.markdown("<h1>📚 Readings Register</h1>", unsafe_allow_html=True)
+
+# --- FILTERING ---
+col1, col2 = st.columns([1, 2])
+filter_mode = col1.radio("Mode", ["Current Month", "Custom Range"], horizontal=True)
+today = datetime.now().date()
+
+start_date = today.replace(day=1) if "Month" in filter_mode else col2.date_input("Start", today.replace(day=1))
+end_date = today if "Month" in filter_mode else col2.date_input("End", today)
+
+if not raw_df.empty:
+    raw_df["ParsedDate"] = pd.to_datetime(raw_df["Timestamp"], format='mixed', errors='coerce').dt.date
+    filtered_df = raw_df[(raw_df["ParsedDate"] >= start_date) & (raw_df["ParsedDate"] <= end_date)]
+    
+    if not filtered_df.empty:
+        # --- CALCULATE 5 METRICS ---
+        days_range = (end_date - start_date).days + 1
+        summary = filtered_df.groupby("Name").agg({
+            "ChaptersRead": "sum",
+            "Timestamp": "count"
+        }).rename(columns={"Timestamp": "Sessions"}).reset_index()
+        
+        summary["Days Read"] = filtered_df.groupby("Name")["ParsedDate"].nunique().values
+        summary["Missed Days"] = days_range - summary["Days Read"]
+        summary["Consistency %"] = ((summary["Days Read"] / days_range) * 100).round(1)
+        
+        # --- STACKED GRAPH ---
+        st.write("### 📊 Progress Tracking")
+        melted = summary.melt(id_vars="Name", value_vars=["ChaptersRead", "Sessions", "Days Read", "Missed Days", "Consistency %"], var_name="Metric", value_name="Value")
+        fig = px.bar(melted, x="Value", y="Name", color="Metric", orientation='h', barmode="stack", title="User Activity Summary")
+        st.plotly_chart(fig, use_container_width=True)
+    
+    st.write("### 📋 Shared Reflection Journal")
+    st.dataframe(filtered_df.sort_values(by="ParsedDate", ascending=False), use_container_width=True)
 else:
-    st.error(f"Connection Failed: {msg}")
-    st.write("### Troubleshooting Steps:")
-    st.write("1. If 'Secrets MISSING', go to Streamlit Cloud -> App Settings -> Secrets and ensure the [gcp_service_account] header is there.")
-    st.write("2. If 'Error: 403', your Service Account email (from your credentials) is not an 'Editor' on your Google Sheet.")
+    st.info("No data available for this range.")
