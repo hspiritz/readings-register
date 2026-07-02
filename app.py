@@ -34,9 +34,10 @@ def fetch_sheet_records():
             gc = gspread.service_account(filename=file_path)
             
         sh = gc.open_by_url("https://docs.google.com/spreadsheets/d/1iPxF9ftWROX-_BbBBGKC3rkgRn5QcCIrvcbB3jVoH1g/edit?usp=sharing")
-        worksheet = sh.get_worksheet(0) # This fetches the first tab
         
-        # Get data
+        # --- THE FIX IS HERE ---
+        worksheet = sh.worksheet("readings-register") 
+        
         data = worksheet.get_all_records()
         df = pd.DataFrame(data) if data else pd.DataFrame(columns=["Timestamp", "Name", "BibleReference", "ChaptersRead", "GodSpoke", "GodObey", "Phone"])
         
@@ -65,7 +66,6 @@ if submit_button:
     else:
         name_val = custom_name if selected_name=="Others" else selected_name
         phone_val = custom_phone if selected_name=="Others" else USER_DIRECTORY.get(selected_name, "")
-        # This order MUST match your columns A, B, C, D, E, F, G
         target_worksheet.append_row([input_timestamp, name_val, reading_ref, int(chapters), god_spoke, god_obey, phone_val])
         st.cache_data.clear()
         st.rerun()
@@ -74,11 +74,15 @@ if submit_button:
 st.markdown("<h1>📚 Readings Register</h1>", unsafe_allow_html=True)
 st.write(f"**Debug:** {debug_msg} | **Rows Found:** {len(raw_df)}")
 
-# If empty, warn user
-if len(raw_df) == 0:
-    st.info("The database is currently empty. Try submitting an entry using the form on the left!")
-
-# Data processing
+# Process Logic
 if not raw_df.empty:
     raw_df["ParsedDate"] = pd.to_datetime(raw_df["Timestamp"], dayfirst=True, errors='coerce').dt.date
-    # ... (rest of your logic for graph)
+    
+    # Logic for display
+    today = datetime.now().date()
+    start = today.replace(day=1) 
+    filtered_df = raw_df[(raw_df["ParsedDate"] >= start)]
+    
+    st.dataframe(filtered_df.sort_values(by="Timestamp", ascending=False))
+else:
+    st.info("Still seeing 0 rows? Check if your tab name is exactly 'readings-register' (no extra spaces).")
