@@ -29,8 +29,8 @@ all_users = list(USER_DIRECTORY.keys())
 # --- DATA FETCHING (Hybrid) ---
 @st.cache_data(ttl=600)
 def fetch_sheet_records():
-    # 1. Try Cloud Secrets first
     try:
+        # 1. Try Cloud Secrets first
         if "gcp_service_account" in st.secrets:
             gc = gspread.service_account_from_dict(st.secrets["gcp_service_account"])
         else:
@@ -42,7 +42,6 @@ def fetch_sheet_records():
         sh = gc.open_by_url("https://docs.google.com/spreadsheets/d/1iPxF9ftWROX-_BbBBGKC3rkgRn5QcCIrvcbB3jVoH1g/edit?usp=sharing")
         return pd.DataFrame(sh.get_worksheet(0).get_all_records()), sh.get_worksheet(0)
     except Exception as e:
-        st.error(f"Connection Error: {e}")
         return pd.DataFrame(), None
 
 raw_df, target_worksheet = fetch_sheet_records()
@@ -115,8 +114,25 @@ if not raw_df.empty:
 if not calc_df.empty:
     st.markdown("### 📊 Progress Tracking Chart", unsafe_allow_html=True)
     melted = calc_df.melt(id_vars=["Name", "Reading Rate"], value_vars=["Chapters", "Sessions", "Days Read", "Missed Days"], var_name="Metric", value_name="Count")
+    
     fig = px.bar(melted, x="Count", y="Name", color="Metric", orientation='h', barmode="stack", 
                  color_discrete_map={"Chapters": "#A0C4FF", "Sessions": "#B9FBC0", "Days Read": "#FDE2E4", "Missed Days": "#FFCC80"})
+    
+    # Shows numbers inside the stacked bars
+    fig.update_traces(texttemplate='%{x}', textposition='inside')
+    
+    # Adds Reading Rate labels at the end of the bars
+    for _, row in calc_df.iterrows():
+        total_width = row["Chapters"] + row["Sessions"] + row["Days Read"] + row["Missed Days"]
+        fig.add_annotation(
+            x=total_width, y=row["Name"], text=str(row["Reading Rate"]), 
+            showarrow=False, xanchor='left', xshift=10, font=dict(color="#00F0FF", size=14, weight="bold")
+        )
+    
+    fig.update_layout(paper_bgcolor='#1e120b', plot_bgcolor='#1e120b', font_color="white", margin=dict(t=5, b=0, r=50),
+                      legend=dict(orientation="h", yanchor="top", y=-0.3, xanchor="center", x=0.5),
+                      xaxis=dict(showline=True, linewidth=1, linecolor='white', gridcolor='#422d22'),
+                      yaxis=dict(showline=True, linewidth=1, linecolor='white'))
     st.plotly_chart(fig, use_container_width=True)
 
 st.markdown("### 📲 WhatsApp Direct Share", unsafe_allow_html=True)
