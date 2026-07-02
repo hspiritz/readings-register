@@ -12,8 +12,7 @@ st.set_page_config(page_title="Readings Register", layout="wide")
 st.markdown("""
     <style>
         .stApp { background-color: #1e120b; color: #ffffff; }
-        [data-testid="stSidebar"] { background-color: #2c1d16; border-right: 1px solid #422d22; }
-        h1 { font-size: 22px !important; margin-top: -30px !important; }
+        [data-testid="stSidebar"] { background-color: #2c1d16; }
         .vn-blue { color: #00F0FF !important; }
         .blue-divider { border: 0; height: 1px; background: #00F0FF; margin: 10px 0 !important; }
     </style>
@@ -31,17 +30,21 @@ def fetch_sheet_records():
             gc = gspread.service_account_from_dict(st.secrets["gcp_service_account"])
         else:
             file_path = '/Users/hoksengho/ReadingApp2.0/credentials.json'
-            if not os.path.exists(file_path): return pd.DataFrame(), None
+            if not os.path.exists(file_path): return pd.DataFrame(), None, "No Credentials"
             gc = gspread.service_account(filename=file_path)
             
         sh = gc.open_by_url("https://docs.google.com/spreadsheets/d/1iPxF9ftWROX-_BbBBGKC3rkgRn5QcCIrvcbB3jVoH1g/edit?usp=sharing")
-        worksheet = sh.get_worksheet(0)
-        return pd.DataFrame(worksheet.get_all_records()), worksheet
+        worksheet = sh.get_worksheet(0) # This fetches the first tab
+        
+        # Get data
+        data = worksheet.get_all_records()
+        df = pd.DataFrame(data) if data else pd.DataFrame(columns=["Timestamp", "Name", "BibleReference", "ChaptersRead", "GodSpoke", "GodObey", "Phone"])
+        
+        return df, worksheet, f"Sheet: {sh.title} | Tab: {worksheet.title}"
     except Exception as e:
-        st.error(f"Connection Error: {e}")
-        return pd.DataFrame(), None
+        return pd.DataFrame(), None, f"Error: {e}"
 
-raw_df, target_worksheet = fetch_sheet_records()
+raw_df, target_worksheet, debug_msg = fetch_sheet_records()
 
 # --- SIDEBAR ---
 st.sidebar.markdown("### 📝 Entry Form <span class='vn-blue'>(Đơn Nhập Liệu)</span>", unsafe_allow_html=True)
@@ -62,57 +65,20 @@ if submit_button:
     else:
         name_val = custom_name if selected_name=="Others" else selected_name
         phone_val = custom_phone if selected_name=="Others" else USER_DIRECTORY.get(selected_name, "")
+        # This order MUST match your columns A, B, C, D, E, F, G
         target_worksheet.append_row([input_timestamp, name_val, reading_ref, int(chapters), god_spoke, god_obey, phone_val])
         st.cache_data.clear()
         st.rerun()
 
 # --- MAIN PAGE ---
 st.markdown("<h1>📚 Readings Register</h1>", unsafe_allow_html=True)
-today = datetime.now().date()
-c1, c2 = st.columns([1, 1.5])
-filter_mode = c2.radio("Mode", ["Current Month", "Custom Range"], horizontal=True)
-start = today.replace(day=1) if "Month" in filter_mode else st.date_input("Start", today.replace(day=1))
-end = today if "Month" in filter_mode else st.date_input("End", today)
+st.write(f"**Debug:** {debug_msg} | **Rows Found:** {len(raw_df)}")
 
-st.markdown("<hr class='blue-divider'>", unsafe_allow_html=True)
+# If empty, warn user
+if len(raw_df) == 0:
+    st.info("The database is currently empty. Try submitting an entry using the form on the left!")
 
-# PROCESS DATA
-calc_df = pd.DataFrame()
+# Data processing
 if not raw_df.empty:
-    # KEY FIX: dayfirst=True ensures 19/06 is read as June 19th
     raw_df["ParsedDate"] = pd.to_datetime(raw_df["Timestamp"], dayfirst=True, errors='coerce').dt.date
-    filtered_df = raw_df[(raw_df["ParsedDate"] >= start) & (raw_df["ParsedDate"] <= end)]
-
-    if not filtered_df.empty:
-        days_range = (end - start).days + 1
-        calcs = []
-        for u in filtered_df["Name"].dropna().unique():
-            u_df = filtered_df[filtered_df["Name"] == u]
-            sessions = len(u_df)
-            calcs.append({
-                "Name": u, 
-                "Chapters": pd.to_numeric(u_df["ChaptersRead"], errors='coerce').sum(), 
-                "Sessions": sessions, 
-                "Days Read": u_df["Timestamp"].nunique(), 
-                "Missed Days": max(0, days_range - u_df["Timestamp"].nunique()),
-                "Reading Rate": f"{int(round((sessions / days_range) * 100, 0))}%"
-            })
-        calc_df = pd.DataFrame(calcs)
-    else:
-        st.warning("No data found for this date range. Check your Google Sheet data!")
-
-# VISUALS
-if not calc_df.empty:
-    melted = calc_df.melt(id_vars=["Name", "Reading Rate"], value_vars=["Chapters", "Sessions", "Days Read", "Missed Days"], var_name="Metric", value_name="Count")
-    fig = px.bar(melted, x="Count", y="Name", color="Metric", orientation='h', barmode="stack", color_discrete_map={"Chapters": "#A0C4FF", "Sessions": "#B9FBC0", "Days Read": "#FDE2E4", "Missed Days": "#FFCC80"})
-    fig.update_traces(texttemplate='%{x}', textposition='inside')
-    for _, row in calc_df.iterrows():
-        fig.add_annotation(x=row["Chapters"]+row["Sessions"]+row["Days Read"]+row["Missed Days"], y=row["Name"], text=str(row["Reading Rate"]), showarrow=False, xanchor='left', xshift=10, font=dict(color="#00F0FF", size=14))
-    fig.update_layout(paper_bgcolor='#1e120b', plot_bgcolor='#1e120b', font_color="white", margin=dict(t=5, b=0, r=50))
-    st.plotly_chart(fig, use_container_width=True)
-else:
-    st.write("Debug: Sheet has", len(raw_df), "total rows.")
-
-st.markdown("### 📋 Recent Entries")
-if not raw_df.empty:
-    st.dataframe(raw_df.sort_values(by="Timestamp", ascending=False).head(5))
+    # ... (rest of your logic for graph)
