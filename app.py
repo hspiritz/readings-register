@@ -30,7 +30,7 @@ all_users = list(USER_DIRECTORY.keys())
 @st.cache_data(ttl=600)
 def fetch_sheet_records():
     try:
-        # 1. Try Cloud Secrets first
+        # 1. Try Cloud Secrets
         if "gcp_service_account" in st.secrets:
             gc = gspread.service_account_from_dict(st.secrets["gcp_service_account"])
         else:
@@ -61,8 +61,8 @@ with st.sidebar.form(key="reading_form", clear_on_submit=True):
     input_timestamp = st.text_input("Date & Time", value=datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
     reading_ref = st.text_input("Bible Reference")
     chapters = st.number_input("Chapters", min_value=0, step=1, value=0)
-    god_spoke = st.text_area("Reflection (God Spoke)")
-    god_obey = st.text_area("Obedience (God Obey)")
+    god_spoke = st.text_area("What God spoke / Điều Chúa phán")
+    god_obey = st.text_area("What to obey God / Điều cần vâng lời")
     submit_button = st.form_submit_button(label="Submit / Gửi")
 
 if submit_button:
