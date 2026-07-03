@@ -57,7 +57,7 @@ if submit_button:
         ws = sh.worksheet("readings-register")
         ws.append_row([input_timestamp, custom_name if selected_name=="Others" else selected_name, reading_ref, int(chapters), god_spoke, god_obey, ""])
         
-        # Immediate refresh logic
+        # CLEAR CACHE AND RERUN IMMEDIATELY
         st.cache_data.clear()
         st.rerun() 
     except Exception as e:
@@ -82,18 +82,19 @@ if not raw_df.empty:
         summary = filtered_df.groupby("Name").agg({"ChaptersRead": "sum", "Timestamp": "count"}).rename(columns={"Timestamp": "Sessions"}).reset_index()
         summary["DaysRead"] = filtered_df.groupby("Name")["ParsedDate"].nunique().values
         summary["MissedDays"] = days_range - summary["DaysRead"]
-        summary["Consistency"] = ((summary["DaysRead"] / days_range) * 100).round(1)
+        summary["Consistency %"] = ((summary["DaysRead"] / days_range) * 100).round(1)
         
-        # 1. Display Percentage Metrics (Big Font)
-        st.write("### 🎯 Consistency Metrics")
-        cols = st.columns(len(summary))
-        for i, row in summary.iterrows():
-            cols[i].metric(label=row["Name"], value=f"{row['Consistency']}%")
-        
-        # 2. Stacked Bar Chart (The 4 Count Metrics)
+        # --- STACKED BAR CHART ---
         st.write("### 📊 Activity Summary")
-        melted = summary.melt(id_vars="Name", value_vars=["ChaptersRead", "Sessions", "DaysRead", "MissedDays"], var_name="Metric", value_name="Value")
-        fig = px.bar(melted, x="Value", y="Name", color="Metric", orientation='h', barmode="stack")
+        melted = summary.melt(id_vars="Name", value_vars=["ChaptersRead", "Sessions", "DaysRead", "MissedDays", "Consistency %"], var_name="Metric", value_name="Value")
+        
+        # Create chart with text labels
+        fig = px.bar(melted, x="Value", y="Name", color="Metric", orientation='h', barmode="stack", text="Value")
+        
+        # Force text labels to appear inside the bars
+        fig.update_traces(texttemplate='%{text}', textposition='inside')
+        fig.update_layout(uniformtext_mode='hide', uniformtext_minsize=8)
+        
         st.plotly_chart(fig, use_container_width=True)
     
     st.write("### 📋 Shared Reflection Journal")
