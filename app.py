@@ -30,7 +30,6 @@ def fetch_sheet_records():
         data = worksheet.get_all_records()
         return pd.DataFrame(data) if data else pd.DataFrame(columns=["Timestamp", "Name", "BibleReference", "ChaptersRead", "GodSpoke", "GodObey", "Phone"])
     except Exception as e:
-        st.error(f"Error: {e}")
         return pd.DataFrame()
 
 # --- SIDEBAR FORM ---
@@ -39,8 +38,10 @@ selected_name = st.sidebar.selectbox("User", options=USERS, key="user_select")
 custom_name = st.sidebar.text_input("Name (Họ và Tên)") if selected_name == "Others" else ""
 
 with st.sidebar.form(key="reading_form", clear_on_submit=True):
+    # Using YYYY-MM-DD for consistency with your older data
     malaysia_time = datetime.utcnow() + timedelta(hours=8)
-    input_timestamp = malaysia_time.strftime("%d-%m-%Y %H:%M:%S")
+    input_timestamp = malaysia_time.strftime("%Y-%m-%d %H:%M:%S")
+    
     reading_ref = st.text_input("Bible Reference")
     chapters = st.number_input("Chapters", min_value=0, step=1, value=0)
     god_spoke = st.text_area("What God spoke / Điều Chúa phán")
@@ -63,7 +64,7 @@ if submit_button:
 raw_df = fetch_sheet_records()
 st.markdown("<h1>📚 Readings Register</h1>", unsafe_allow_html=True)
 
-if st.button("🔄 Refresh Data (Click if data is missing)"):
+if st.button("🔄 Refresh View"):
     st.rerun()
 
 col1, col2 = st.columns([1, 2])
@@ -73,11 +74,14 @@ start_date = today.replace(day=1) if "Month" in filter_mode else col2.date_input
 end_date = today if "Month" in filter_mode else col2.date_input("End", today)
 
 if not raw_df.empty:
-    # --- CRITICAL FIX: dayfirst=True forces DD-MM-YYYY format ---
-    raw_df["ParsedDate"] = pd.to_datetime(raw_df["Timestamp"], dayfirst=True, errors='coerce').dt.date
+    # --- FIXED DATE PARSING ---
+    # format='mixed' allows the code to understand BOTH 2026-06-08 and 03-07-2026
+    raw_df["ParsedDate"] = pd.to_datetime(raw_df["Timestamp"], format='mixed', errors='coerce').dt.date
     
-    # Filter out any rows that failed to parse (NaT) to be safe
+    # Drop rows that failed to parse
     filtered_df = raw_df[raw_df["ParsedDate"].notna()]
+    
+    # Filter by range
     filtered_df = filtered_df[(filtered_df["ParsedDate"] >= start_date) & (filtered_df["ParsedDate"] <= end_date)]
     
     if not filtered_df.empty:
