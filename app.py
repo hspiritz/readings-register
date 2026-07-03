@@ -52,31 +52,20 @@ with st.sidebar.form(key="reading_form", clear_on_submit=True):
 
 if submit_button:
     try:
-        # Force fresh connection inside the button click
         gc = gspread.service_account_from_dict(st.secrets["gcp_service_account"])
         sh = gc.open_by_url(SHEET_URL)
         ws = sh.worksheet("readings-register")
+        ws.append_row([input_timestamp, custom_name if selected_name=="Others" else selected_name, reading_ref, int(chapters), god_spoke, god_obey, ""])
         
-        # Save data
-        ws.append_row([
-            input_timestamp, 
-            custom_name if selected_name=="Others" else selected_name, 
-            reading_ref, 
-            int(chapters), 
-            god_spoke, 
-            god_obey, 
-            ""
-        ])
-        st.sidebar.success("Successfully saved!")
+        # Immediate refresh logic
         st.cache_data.clear()
-        st.rerun()
+        st.rerun() 
     except Exception as e:
-        st.sidebar.error(f"Connection failed: {e}")
+        st.sidebar.error(f"Save failed: {e}")
 
 # --- MAIN PAGE ---
 st.markdown("<h1>📚 Readings Register</h1>", unsafe_allow_html=True)
 
-# Date Filters
 col1, col2 = st.columns([1, 2])
 filter_mode = col1.radio("Mode", ["Current Month", "Custom Range"], horizontal=True)
 today = datetime.now().date()
@@ -88,19 +77,26 @@ if not raw_df.empty:
     filtered_df = raw_df[(raw_df["ParsedDate"] >= start_date) & (raw_df["ParsedDate"] <= end_date)]
     
     if not filtered_df.empty:
-        st.write("### 📊 Progress Tracking")
-        # Aggregation
+        # --- CALCULATIONS ---
         days_range = (end_date - start_date).days + 1
         summary = filtered_df.groupby("Name").agg({"ChaptersRead": "sum", "Timestamp": "count"}).rename(columns={"Timestamp": "Sessions"}).reset_index()
-        summary["Days Read"] = filtered_df.groupby("Name")["ParsedDate"].nunique().values
-        summary["Consistency %"] = ((summary["Days Read"] / days_range) * 100).round(1)
+        summary["DaysRead"] = filtered_df.groupby("Name")["ParsedDate"].nunique().values
+        summary["MissedDays"] = days_range - summary["DaysRead"]
+        summary["Consistency"] = ((summary["DaysRead"] / days_range) * 100).round(1)
         
-        # Plotting
-        melted = summary.melt(id_vars="Name", value_vars=["ChaptersRead", "Sessions", "Days Read", "Consistency %"], var_name="Metric", value_name="Value")
-        fig = px.bar(melted, x="Value", y="Name", color="Metric", orientation='h', barmode="stack", title="User Activity Summary")
+        # 1. Display Percentage Metrics (Big Font)
+        st.write("### 🎯 Consistency Metrics")
+        cols = st.columns(len(summary))
+        for i, row in summary.iterrows():
+            cols[i].metric(label=row["Name"], value=f"{row['Consistency']}%")
+        
+        # 2. Stacked Bar Chart (The 4 Count Metrics)
+        st.write("### 📊 Activity Summary")
+        melted = summary.melt(id_vars="Name", value_vars=["ChaptersRead", "Sessions", "DaysRead", "MissedDays"], var_name="Metric", value_name="Value")
+        fig = px.bar(melted, x="Value", y="Name", color="Metric", orientation='h', barmode="stack")
         st.plotly_chart(fig, use_container_width=True)
     
     st.write("### 📋 Shared Reflection Journal")
     st.dataframe(filtered_df.sort_values(by="ParsedDate", ascending=False), use_container_width=True)
 else:
-    st.info("No data available for this range.")
+    st.info("No data for this date range.")
