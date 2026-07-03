@@ -35,8 +35,9 @@ def fetch_sheet_records():
 # --- SIDEBAR ---
 st.sidebar.markdown("### 📝 Entry Form")
 
+# Safe Labels (No HTML in widget arguments)
 st.sidebar.markdown("User <span class='vn-blue'>(Người Dùng)</span>", unsafe_allow_html=True)
-selected_name = st.sidebar.selectbox("Select User", options=USERS, label_visibility="collapsed")
+selected_name = st.sidebar.selectbox("", options=USERS, key="user_select")
 custom_name = st.sidebar.text_input("Name (Họ và Tên)") if selected_name == "Others" else ""
 
 with st.sidebar.form(key="reading_form", clear_on_submit=True):
@@ -60,7 +61,7 @@ if submit_button:
         sh = gc.open_by_url(SHEET_URL)
         ws = sh.worksheet("readings-register")
         now = datetime.utcnow() + timedelta(hours=8)
-        # 7 columns: Timestamp, Name, Ref, Chapters, Spoke, Obey, Phone
+        # Ensure 7 columns (Phone blank) to match your Sheet
         ws.append_row([now.strftime("%Y-%m-%d %H:%M:%S"), str(custom_name if selected_name=="Others" else selected_name), str(reading_ref), str(chapters), str(god_spoke), str(god_obey), ""], value_input_option='USER_ENTERED')
         time.sleep(1)
         st.rerun()
@@ -73,7 +74,6 @@ st.markdown("<h1>Readings Register</h1>", unsafe_allow_html=True)
 if st.button("🔄 Refresh Data"):
     st.rerun()
 
-# --- FILTERING ---
 col1, col2 = st.columns([1, 2])
 filter_mode = col1.radio("Mode", ["Current Month", "Custom Range"], horizontal=True)
 today = datetime.now().date()
@@ -109,6 +109,6 @@ if not raw_df.empty:
         st.markdown("### 📋 Shared Reflection Journal", unsafe_allow_html=True)
         st.dataframe(filtered_df.sort_values(by="Timestamp", ascending=False)[['Timestamp', 'Name', 'BibleReference', 'ChaptersRead', 'GodSpoke', 'GodObey']], use_container_width=True)
     else:
-        st.info("No data found in this range.")
+        st.info("No data in this range.")
 else:
-    st.info("No data available in the register.")
+    st.info("No data available.")
