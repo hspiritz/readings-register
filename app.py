@@ -1,6 +1,6 @@
 import streamlit as st
 import pandas as pd
-import plotly.express as px
+import plotly.graph_objects as go
 import gspread
 import time
 from datetime import datetime, timedelta
@@ -12,6 +12,9 @@ st.set_page_config(page_title="Readings Register", layout="wide")
 st.markdown("""
     <style>
         .stApp { background-color: #1e120b; color: #ffffff; }
+        [data-testid="stSidebar"] { background-color: #2c1d16; }
+        .vn-blue { color: #00F0FF !important; }
+        .top-right-tip { text-align: right; font-size: 18px; font-weight: bold; margin-bottom: 5px; }
     </style>
 """, unsafe_allow_html=True)
 
@@ -31,67 +34,114 @@ def fetch_sheet_records():
         return pd.DataFrame()
 
 # --- SIDEBAR FORM ---
-st.sidebar.markdown("### 📝 Đơn Nhập Liệu (Entry Form)")
-selected_name = st.sidebar.selectbox("User", options=USERS)
+st.sidebar.markdown("### 📝 <span class='vn-blue'>Đơn Nhập Liệu (Entry Form)</span>", unsafe_allow_html=True)
+selected_name = st.sidebar.selectbox("<span class='vn-blue'>User (Người Dùng)</span>", options=USERS, key="user_select")
 custom_name = st.sidebar.text_input("Name (Họ và Tên)") if selected_name == "Others" else ""
 
 with st.sidebar.form(key="reading_form", clear_on_submit=True):
+    # Malaysia Time
     malaysia_time = datetime.utcnow() + timedelta(hours=8)
     input_timestamp = malaysia_time.strftime("%Y-%m-%d %H:%M:%S")
-    reading_ref = st.text_input("Bible Reference")
-    chapters = st.number_input("Chapters", min_value=0, step=1, value=0)
-    god_spoke = st.text_area("What God spoke / Điều Chúa phán")
-    god_obey = st.text_area("What to obey God / Điều cần vâng lời")
-    submit_button = st.form_submit_button(label="Submit / Gửi")
+    
+    st.markdown("<span class='vn-blue'>Bible Reference (Tham Chiếu Kinh Thánh)</span>", unsafe_allow_html=True)
+    reading_ref = st.text_input("", key="ref")
+    
+    st.markdown("<span class='vn-blue'>Total Chapters (Tổng Số Chương)</span>", unsafe_allow_html=True)
+    chapters = st.number_input("", min_value=0, step=1, value=0, key="chap")
+    
+    st.markdown("<span class='vn-blue'>What God spoke (Điều Chúa phán)</span>", unsafe_allow_html=True)
+    god_spoke = st.text_area("", key="spoke")
+    
+    st.markdown("<span class='vn-blue'>What to obey (Điều cần vâng lời)</span>", unsafe_allow_html=True)
+    god_obey = st.text_area("", key="obey")
+    
+    submit_button = st.form_submit_button(label="Submit / <span class='vn-blue'>Gửi</span>")
 
 if submit_button:
     try:
         gc = gspread.service_account_from_dict(st.secrets["gcp_service_account"])
         sh = gc.open_by_url(SHEET_URL)
         ws = sh.worksheet("readings-register")
-        # Appending 7 items to keep G.Sheet column alignment correct (Phone left blank)
-        row_data = [str(input_timestamp), str(custom_name if selected_name=="Others" else selected_name), str(reading_ref), str(int(chapters)), str(god_spoke), str(god_obey), ""]
-        ws.append_row(row_data)
+        # Ensure we send 7 items (Phone is blank) to match sheet schema
+        ws.append_row([str(input_timestamp), str(custom_name if selected_name=="Others" else selected_name), str(reading_ref), str(int(chapters)), str(god_spoke), str(god_obey), ""], value_input_option='USER_ENTERED')
         time.sleep(2) 
         st.rerun() 
     except Exception as e:
-        st.error(f"Error: {e}")
+        st.sidebar.error(f"Error: {e}")
 
 # --- MAIN PAGE ---
-st.markdown("<h1>Readings Register</h1>", unsafe_allow_html=True)
+col_title, col_tip = st.columns([2, 1])
+col_title.markdown("<h1>Readings Register</h1>", unsafe_allow_html=True)
+col_tip.markdown('<div class="top-right-tip"><span class="vn-blue">>>> Nhấn vào để mở menu</span></div>', unsafe_allow_html=True)
 
 if st.button("🔄 Refresh Data"):
     st.rerun()
 
-# --- DATE FILTERING ---
+raw_df = fetch_sheet_records()
+
 col1, col2 = st.columns([1, 2])
 filter_mode = col1.radio("Mode", ["Current Month", "Custom Range"], horizontal=True)
 today = datetime.now().date()
 start_date = today.replace(day=1) if "Month" in filter_mode else col2.date_input("Start", today.replace(day=1))
 end_date = today if "Month" in filter_mode else col2.date_input("End", today)
 
-raw_df = fetch_sheet_records()
-
 if not raw_df.empty:
-    # Parsing with 'mixed' handles your multiple date formats
     raw_df["ParsedDate"] = pd.to_datetime(raw_df["Timestamp"], format='mixed', errors='coerce').dt.date
     raw_df = raw_df[raw_df["ParsedDate"].notna()]
-    
-    # Filter
     filtered_df = raw_df[(raw_df["ParsedDate"] >= start_date) & (raw_df["ParsedDate"] <= end_date)]
     
     if not filtered_df.empty:
-        # --- CHART ---
-        st.write("### Reading Progress Tracking")
+        # --- CALCULATIONS ---
         summary = filtered_df.groupby("Name").agg({"ChaptersRead": "sum", "Timestamp": "count"}).rename(columns={"Timestamp": "Sessions"}).reset_index()
-        plot_df = summary.melt(id_vars="Name", value_vars=["ChaptersRead", "Sessions"], var_name="Metric", value_name="Count")
-        fig = px.bar(plot_df, x="Count", y="Name", color="Metric", orientation='h', barmode='stack', text="Count")
-        st.plotly_chart(fig, use_container_width=True)
+        summary["DaysRead"] = filtered_df.groupby("Name")["ParsedDate"].nunique().values
+        days_range = (end_date - start_date).days + 1
+        summary["MissedDays"] = max(0, days_range - summary["DaysRead"])
+        summary["Consistency %"] = ((summary["DaysRead"] / days_range) * 100).round(0).astype(int)
         
-        # --- JOURNAL ---
-        st.write("### Shared Reflection Journal")
-        st.dataframe(filtered_df.sort_values(by="Timestamp", ascending=False), use_container_width=True)
-    else:
-        st.info("No data in this date range.")
+        # --- CHART ---
+        st.markdown("### Reading Progress Tracking <span class='vn-blue'>(Theo Dõi Tiến Độ)</span>", unsafe_allow_html=True)
+        
+        fig = go.Figure()
+        # Pastel Colors
+        pastel_colors = ['#AEC6CF', '#90EE90', '#FDFD96', '#FFB347']
+        metrics = [
+            ("ChaptersRead", "Total Chapters (Tổng Chương)", pastel_colors[0]),
+            ("Sessions", "Sessions (Phiên Đọc)", pastel_colors[1]),
+            ("DaysRead", "Days Read (Ngày Đọc)", pastel_colors[2]),
+            ("MissedDays", "Missed Days (Ngày Thiếu)", pastel_colors[3])
+        ]
+        
+        for col, label, color in metrics:
+            fig.add_trace(go.Bar(
+                x=summary[col], y=summary['Name'], name=label, 
+                orientation='h', marker_color=color, 
+                text=summary[col], textposition='inside',
+                textfont=dict(color='black', size=14)
+            ))
+        
+        # Add Consistency (5th Metric) dummy trace for legend
+        fig.add_trace(go.Scatter(x=[None], y=[None], mode='markers', name='Consistency (Sự Kiên Trì)', marker=dict(color='#00F0FF')))
+        
+        # Annotations (Large Font)
+        for i, row in summary.iterrows():
+            total_val = row['ChaptersRead'] + row['Sessions'] + row['DaysRead'] + row['MissedDays']
+            fig.add_annotation(y=row['Name'], x=total_val + 0.5, 
+                               text=f"<b>{row['Consistency %']}%</b>", 
+                               showarrow=False, xanchor='left', 
+                               font=dict(color="#00F0FF", size=22))
+        
+        fig.update_layout(
+            barmode='stack', plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)', 
+            font_color="white", showlegend=True, 
+            legend=dict(orientation="h", yanchor="top", y=-0.25, xanchor="center", x=0.5),
+            xaxis=dict(showgrid=False), yaxis=dict(showgrid=False)
+        )
+        st.plotly_chart(fig, use_container_width=True)
+    
+    # --- JOURNAL ---
+    st.write("### 📋 Shared Reflection Journal")
+    # Omit Phone and ParsedDate
+    cols_to_show = ['Timestamp', 'Name', 'BibleReference', 'ChaptersRead', 'GodSpoke', 'GodObey']
+    st.dataframe(filtered_df.sort_values(by="Timestamp", ascending=False)[cols_to_show], use_container_width=True)
 else:
     st.info("No data available.")
