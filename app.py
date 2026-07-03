@@ -8,13 +8,12 @@ from datetime import datetime, timedelta
 # --- PAGE CONFIG ---
 st.set_page_config(page_title="Readings Register", layout="wide")
 
-# --- CSS STYLING ---
+# --- STYLING (Safely separated from logic) ---
 st.markdown("""
     <style>
         .stApp { background-color: #1e120b; color: #ffffff; }
         [data-testid="stSidebar"] { background-color: #2c1d16; }
         .vn-blue { color: #00F0FF !important; }
-        .white-text { color: #ffffff !important; }
     </style>
 """, unsafe_allow_html=True)
 
@@ -36,21 +35,22 @@ def fetch_sheet_records():
 # --- SIDEBAR ---
 st.sidebar.markdown("### 📝 Entry Form")
 
-st.sidebar.markdown("<span class='white-text'>User</span> <span class='vn-blue'>(Người Dùng)</span>", unsafe_allow_html=True)
-selected_name = st.sidebar.selectbox("", options=USERS, key="u_sel")
+# Sidebar Translations (Safe Markdown)
+st.sidebar.markdown("User <span class='vn-blue'>(Người Dùng)</span>", unsafe_allow_html=True)
+selected_name = st.sidebar.selectbox(" ", options=USERS, key="u_sel")
 custom_name = st.sidebar.text_input("Name (Họ và Tên)") if selected_name == "Others" else ""
 
 with st.sidebar.form(key="reading_form", clear_on_submit=True):
-    st.markdown("<span class='white-text'>Bible Reference</span> <span class='vn-blue'>(Tham Chiếu)</span>", unsafe_allow_html=True)
+    st.markdown("Bible Reference <span class='vn-blue'>(Tham Chiếu Kinh Thánh)</span>", unsafe_allow_html=True)
     reading_ref = st.text_input("", key="ref_in")
     
-    st.markdown("<span class='white-text'>Total Chapters</span> <span class='vn-blue'>(Tổng Số Chương)</span>", unsafe_allow_html=True)
+    st.markdown("Total Chapters <span class='vn-blue'>(Tổng Số Chương)</span>", unsafe_allow_html=True)
     chapters = st.number_input("", min_value=0, step=1, value=0, key="chap_in")
     
-    st.markdown("<span class='white-text'>What God spoke</span> <span class='vn-blue'>(Điều Chúa phán)</span>", unsafe_allow_html=True)
+    st.markdown("What God spoke <span class='vn-blue'>(Điều Chúa phán)</span>", unsafe_allow_html=True)
     god_spoke = st.text_area("", key="spoke_in")
     
-    st.markdown("<span class='white-text'>What to obey</span> <span class='vn-blue'>(Điều cần vâng lời)</span>", unsafe_allow_html=True)
+    st.markdown("What to obey <span class='vn-blue'>(Điều cần vâng lời)</span>", unsafe_allow_html=True)
     god_obey = st.text_area("", key="obey_in")
     
     submit_button = st.form_submit_button(label="Submit (Gửi)")
@@ -61,11 +61,10 @@ if submit_button:
         sh = gc.open_by_url(SHEET_URL)
         ws = sh.worksheet("readings-register")
         now = datetime.utcnow() + timedelta(hours=8)
-        # Always send 7 columns exactly
+        # 7 columns
         ws.append_row([now.strftime("%Y-%m-%d %H:%M:%S"), str(custom_name if selected_name=="Others" else selected_name), str(reading_ref), str(chapters), str(god_spoke), str(god_obey), ""], value_input_option='USER_ENTERED')
         st.success("Saved!")
-        time.sleep(1)
-        st.rerun()
+        # REMOVED st.rerun() - Streamlit handles refresh automatically!
     except Exception as e:
         st.sidebar.error("Error saving data.")
 
@@ -75,7 +74,7 @@ st.markdown("<h1>Readings Register</h1>", unsafe_allow_html=True)
 if st.button("🔄 Refresh Data"):
     st.rerun()
 
-# Date Range Logic
+# Date Filtering
 col1, col2 = st.columns([1, 2])
 filter_mode = col1.radio("Mode", ["Current Month", "Custom Range"], horizontal=True)
 today = datetime.now().date()
@@ -96,8 +95,8 @@ if not raw_df.empty:
         summary["MissedDays"] = max(0, days_range - summary["DaysRead"])
         summary["Consistency %"] = ((summary["DaysRead"] / days_range) * 100).round(0).astype(int)
         
-        # Chart
         st.markdown("### Reading Progress Tracking <span class='vn-blue'>(Theo Dõi Tiến Độ)</span>", unsafe_allow_html=True)
+        
         fig = go.Figure()
         pastel = ['#AEC6CF', '#90EE90', '#FDFD96', '#FFB347']
         metrics = [("ChaptersRead", "Chapters", pastel[0]), ("Sessions", "Sessions", pastel[1]), ("DaysRead", "Days", pastel[2]), ("MissedDays", "Missed", pastel[3])]
