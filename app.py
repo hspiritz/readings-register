@@ -21,7 +21,7 @@ st.markdown("""
 SHEET_URL = "https://docs.google.com/spreadsheets/d/1iPxF9ftWROX-_BbBBGKC3rkgRn5QcCIrvcbB3jVoH1g/edit?usp=sharing"
 USERS = ["Katelyn", "Thoa", "Ruth", "Sarah", "Tham", "Tina", "Hannah", "hs", "Others"]
 
-# --- DATA FETCHING ---
+# --- DATA FETCHING (No Caching = Real Time) ---
 def fetch_sheet_records():
     try:
         gc = gspread.service_account_from_dict(st.secrets["gcp_service_account"])
@@ -53,14 +53,16 @@ if submit_button:
         ws = sh.worksheet("readings-register")
         ws.append_row([input_timestamp, custom_name if selected_name=="Others" else selected_name, reading_ref, int(chapters), god_spoke, god_obey, ""])
         
-        # --- THE FIX ---
-        time.sleep(2) # Give Google Sheets 2 seconds to process the new data
+        # Force wait for Google Sheets to index the new row
+        time.sleep(2) 
         st.rerun() 
     except Exception as e:
         st.sidebar.error(f"Save failed: {e}")
 
 # --- MAIN PAGE ---
+# Always fetch fresh data from source
 raw_df = fetch_sheet_records()
+
 st.markdown("<h1>📚 Readings Register</h1>", unsafe_allow_html=True)
 
 col1, col2 = st.columns([1, 2])
@@ -74,26 +76,25 @@ if not raw_df.empty:
     filtered_df = raw_df[(raw_df["ParsedDate"] >= start_date) & (raw_df["ParsedDate"] <= end_date)]
     
     if not filtered_df.empty:
+        # --- CALCULATIONS ---
         days_range = (end_date - start_date).days + 1
         summary = filtered_df.groupby("Name").agg({"ChaptersRead": "sum", "Timestamp": "count"}).rename(columns={"Timestamp": "Sessions"}).reset_index()
         summary["DaysRead"] = filtered_df.groupby("Name")["ParsedDate"].nunique().values
         summary["MissedDays"] = days_range - summary["DaysRead"]
         summary["Consistency %"] = ((summary["DaysRead"] / days_range) * 100).round(1)
         
-        # Prepare Chart Data
+        # --- STACKED BAR CHART (ONLY COUNTS) ---
+        st.write("### 📊 Activity Summary")
         melted = summary.melt(id_vars="Name", value_vars=["ChaptersRead", "Sessions", "DaysRead", "MissedDays"], var_name="Metric", value_name="Value")
         
-        # Create a custom label column that appends the consistency % to the MissedDays bar
-        melted["LabelText"] = melted["Value"].astype(str)
-        for i, row in melted.iterrows():
-            if row["Metric"] == "MissedDays":
-                consistency = summary.loc[summary["Name"] == row["Name"], "Consistency %"].values[0]
-                melted.at[i, "LabelText"] = f"{int(row['Value'])} ({consistency}%)"
-
-        st.write("### 📊 Activity Summary")
-        fig = px.bar(melted, x="Value", y="Name", color="Metric", orientation='h', barmode="stack", text="LabelText")
-        fig.update_traces(textposition='inside')
+        fig = px.bar(melted, x="Value", y="Name", color="Metric", orientation='h', barmode="stack", text="Value")
+        fig.update_traces(texttemplate='%{text}', textposition='inside')
         st.plotly_chart(fig, use_container_width=True)
+        
+        # --- CONSISTENCY METRICS TABLE (DISPLAYED SEPARATELY) ---
+        st.write("### 🎯 Consistency %")
+        # Displaying only Name and Consistency %
+        st.dataframe(summary[["Name", "Consistency %"]].sort_values(by="Consistency %", ascending=False), use_container_width=True)
     
     st.write("### 📋 Shared Reflection Journal")
     st.dataframe(filtered_df.sort_values(by="ParsedDate", ascending=False), use_container_width=True)
