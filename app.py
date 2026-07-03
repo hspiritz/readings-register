@@ -43,17 +43,25 @@ with st.sidebar.form(key="reading_form", clear_on_submit=True):
     input_timestamp = malaysia_time.strftime("%Y-%m-%d %H:%M:%S")
     reading_ref = st.text_input("Bible Reference")
     chapters = st.number_input("Chapters", min_value=0, step=1, value=0)
-    god_spoke = st.text_area("What God spoke / <span class='vn-blue'>Điều Chúa phán</span>", unsafe_allow_html=True)
-    god_obey = st.text_area("What to obey God / <span class='vn-blue'>Điều cần vâng lời</span>", unsafe_allow_html=True)
+    god_spoke = st.text_area("What God spoke / Điều Chúa phán")
+    god_obey = st.text_area("What to obey God / Điều cần vâng lời")
     phone_number = st.text_input("Phone Number")
-    submit_button = st.form_submit_button(label="Submit / <span class='vn-blue'>Gửi</span>", unsafe_allow_html=True)
+    submit_button = st.form_submit_button(label="Submit / Gửi")
 
 if submit_button:
     try:
         gc = gspread.service_account_from_dict(st.secrets["gcp_service_account"])
         sh = gc.open_by_url(SHEET_URL)
         ws = sh.worksheet("readings-register")
-        row_data = [str(input_timestamp), str(custom_name if selected_name=="Others" else selected_name), str(reading_ref), str(int(chapters)), str(god_spoke), str(god_obey), str(phone_number)]
+        row_data = [
+            str(input_timestamp),
+            str(custom_name if selected_name=="Others" else selected_name),
+            str(reading_ref),
+            str(int(chapters)),
+            str(god_spoke),
+            str(god_obey),
+            str(phone_number)
+        ]
         ws.append_row(row_data, value_input_option='USER_ENTERED')
         time.sleep(2) 
         st.rerun() 
@@ -77,14 +85,12 @@ if not raw_df.empty:
     # --- CALCULATIONS ---
     summary = raw_df.groupby("Name").agg({"ChaptersRead": "sum", "Timestamp": "count"}).rename(columns={"Timestamp": "Sessions"}).reset_index()
     summary["DaysRead"] = raw_df.groupby("Name")["ParsedDate"].nunique().values
-    
-    # Calculate consistency relative to the last 30 days (or change based on your need)
     days_range = 30 
     summary["MissedDays"] = days_range - summary["DaysRead"]
     summary["Consistency %"] = ((summary["DaysRead"] / days_range) * 100).round(0).astype(int)
     
     # --- CHART ---
-    st.write("### Reading Progress Tracking <span class='vn-blue'>(Theo Dõi Tiến Độ Đọc Kinh Thánh)</span>", unsafe_allow_html=True)
+    st.write("### Reading Progress Tracking <span class='vn-blue'>(Theo Dõi Tiến Độ)</span>", unsafe_allow_html=True)
     
     fig = go.Figure()
     pastel_colors = ['#AEC6CF', '#90EE90', '#FDFD96', '#FFB347']
