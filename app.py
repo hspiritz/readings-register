@@ -2,8 +2,7 @@ import streamlit as st
 import pandas as pd
 import plotly.express as px
 import gspread
-import os
-from datetime import datetime, timedelta
+from datetime import datetime
 
 # --- PAGE CONFIG ---
 st.set_page_config(page_title="Readings Register", layout="wide")
@@ -18,28 +17,29 @@ st.markdown("""
     </style>
 """, unsafe_allow_html=True)
 
-# --- USER LIST ---
-users = ["Katelyn", "Thoa", "Ruth", "Sarah", "Tham", "Tina", "Hannah", "hs", "Others"]
+# --- CONFIG ---
+SHEET_URL = "https://docs.google.com/spreadsheets/d/1iPxF9ftWROX-_BbBBGKC3rkgRn5QcCIrvcbB3jVoH1g/edit?usp=sharing"
+USERS = ["Katelyn", "Thoa", "Ruth", "Sarah", "Tham", "Tina", "Hannah", "hs", "Others"]
 
 # --- DATA FETCHING ---
 @st.cache_data(ttl=60)
 def fetch_sheet_records():
     try:
-        # Connect using Streamlit Secrets (Production)
         gc = gspread.service_account_from_dict(st.secrets["gcp_service_account"])
-        sh = gc.open_by_url("https://docs.google.com/spreadsheets/d/1iPxF9ftWROX-_BbBBGKC3rkgRn5QcCIrvcbB3jVoH1g/edit?usp=sharing")
+        sh = gc.open_by_url(SHEET_URL)
         worksheet = sh.worksheet("readings-register") 
         data = worksheet.get_all_records()
         df = pd.DataFrame(data) if data else pd.DataFrame(columns=["Timestamp", "Name", "BibleReference", "ChaptersRead", "GodSpoke", "GodObey", "Phone"])
-        return df, worksheet, "Connected"
+        return df, "Connected"
     except Exception as e:
-        return pd.DataFrame(), None, f"Error: {e}"
+        return pd.DataFrame(), f"Error: {e}"
 
-raw_df, target_worksheet, status = fetch_sheet_records()
+# Load initial data
+raw_df, status = fetch_sheet_records()
 
 # --- SIDEBAR FORM ---
 st.sidebar.markdown("### 📝 Entry Form <span class='vn-blue'>(Đơn Nhập Liệu)</span>", unsafe_allow_html=True)
-selected_name = st.sidebar.selectbox("User", options=users, key="user_select")
+selected_name = st.sidebar.selectbox("User", options=USERS, key="user_select")
 custom_name = st.sidebar.text_input("Name (Họ và Tên)") if selected_name == "Others" else ""
 
 with st.sidebar.form(key="reading_form", clear_on_submit=True):
@@ -51,19 +51,35 @@ with st.sidebar.form(key="reading_form", clear_on_submit=True):
     submit_button = st.form_submit_button(label="Submit / Gửi")
 
 if submit_button:
-    if target_worksheet:
-        target_worksheet.append_row([input_timestamp, custom_name if selected_name=="Others" else selected_name, reading_ref, int(chapters), god_spoke, god_obey, ""])
+    try:
+        # Force fresh connection inside the button click
+        gc = gspread.service_account_from_dict(st.secrets["gcp_service_account"])
+        sh = gc.open_by_url(SHEET_URL)
+        ws = sh.worksheet("readings-register")
+        
+        # Save data
+        ws.append_row([
+            input_timestamp, 
+            custom_name if selected_name=="Others" else selected_name, 
+            reading_ref, 
+            int(chapters), 
+            god_spoke, 
+            god_obey, 
+            ""
+        ])
+        st.sidebar.success("Successfully saved!")
         st.cache_data.clear()
         st.rerun()
+    except Exception as e:
+        st.sidebar.error(f"Connection failed: {e}")
 
 # --- MAIN PAGE ---
 st.markdown("<h1>📚 Readings Register</h1>", unsafe_allow_html=True)
 
-# --- FILTERING ---
+# Date Filters
 col1, col2 = st.columns([1, 2])
 filter_mode = col1.radio("Mode", ["Current Month", "Custom Range"], horizontal=True)
 today = datetime.now().date()
-
 start_date = today.replace(day=1) if "Month" in filter_mode else col2.date_input("Start", today.replace(day=1))
 end_date = today if "Month" in filter_mode else col2.date_input("End", today)
 
@@ -72,20 +88,15 @@ if not raw_df.empty:
     filtered_df = raw_df[(raw_df["ParsedDate"] >= start_date) & (raw_df["ParsedDate"] <= end_date)]
     
     if not filtered_df.empty:
-        # --- CALCULATE 5 METRICS ---
+        st.write("### 📊 Progress Tracking")
+        # Aggregation
         days_range = (end_date - start_date).days + 1
-        summary = filtered_df.groupby("Name").agg({
-            "ChaptersRead": "sum",
-            "Timestamp": "count"
-        }).rename(columns={"Timestamp": "Sessions"}).reset_index()
-        
+        summary = filtered_df.groupby("Name").agg({"ChaptersRead": "sum", "Timestamp": "count"}).rename(columns={"Timestamp": "Sessions"}).reset_index()
         summary["Days Read"] = filtered_df.groupby("Name")["ParsedDate"].nunique().values
-        summary["Missed Days"] = days_range - summary["Days Read"]
         summary["Consistency %"] = ((summary["Days Read"] / days_range) * 100).round(1)
         
-        # --- STACKED GRAPH ---
-        st.write("### 📊 Progress Tracking")
-        melted = summary.melt(id_vars="Name", value_vars=["ChaptersRead", "Sessions", "Days Read", "Missed Days", "Consistency %"], var_name="Metric", value_name="Value")
+        # Plotting
+        melted = summary.melt(id_vars="Name", value_vars=["ChaptersRead", "Sessions", "Days Read", "Consistency %"], var_name="Metric", value_name="Value")
         fig = px.bar(melted, x="Value", y="Name", color="Metric", orientation='h', barmode="stack", title="User Activity Summary")
         st.plotly_chart(fig, use_container_width=True)
     
