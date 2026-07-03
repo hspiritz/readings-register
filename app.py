@@ -30,7 +30,7 @@ def fetch_sheet_records():
         worksheet = sh.worksheet("readings-register") 
         data = worksheet.get_all_records()
         return pd.DataFrame(data) if data else pd.DataFrame(columns=["Timestamp", "Name", "BibleReference", "ChaptersRead", "GodSpoke", "GodObey", "Phone"])
-    except Exception as e:
+    except Exception:
         return pd.DataFrame()
 
 # --- SIDEBAR FORM ---
@@ -53,14 +53,27 @@ if submit_button:
         gc = gspread.service_account_from_dict(st.secrets["gcp_service_account"])
         sh = gc.open_by_url(SHEET_URL)
         ws = sh.worksheet("readings-register")
-        ws.append_row([input_timestamp, custom_name if selected_name=="Others" else selected_name, reading_ref, int(chapters), god_spoke, god_obey, phone_number])
-        time.sleep(3) 
+        
+        # Explicitly converting everything to string/int for safety
+        row_data = [
+            str(input_timestamp),
+            str(custom_name if selected_name=="Others" else selected_name),
+            str(reading_ref),
+            int(chapters),
+            str(god_spoke),
+            str(god_obey),
+            str(phone_number)
+        ]
+        
+        # Using value_input_option avoids the 400 API error
+        ws.append_row(row_data, value_input_option='USER_ENTERED')
+        
+        time.sleep(2) 
         st.rerun() 
     except Exception as e:
-        st.sidebar.error(f"Save failed")
+        st.sidebar.error(f"Error: {e}")
 
 # --- MAIN PAGE ---
-# Header Row with Mobile Tip
 col_title, col_tip = st.columns([2, 1])
 col_title.markdown("<h1>Readings Register</h1>", unsafe_allow_html=True)
 col_tip.markdown('<div class="top-right-tip"><span class="vn-blue">Nhấn vào >>> để mở menu nhập liệu</span></div>', unsafe_allow_html=True)
@@ -92,8 +105,6 @@ if not raw_df.empty:
         st.write("### Reading Progress Tracking <span class='vn-blue'>(Theo Dõi Tiến Độ Đọc Kinh Thánh)</span>", unsafe_allow_html=True)
         
         fig = go.Figure()
-        
-        # Pastel Color Palette
         pastel_colors = ['#AEC6CF', '#90EE90', '#FDFD96', '#FFB347']
         
         metrics = [
@@ -108,10 +119,9 @@ if not raw_df.empty:
                 x=summary[col], y=summary['Name'], name=label, 
                 orientation='h', marker_color=color, 
                 text=summary[col], textposition='inside',
-                textfont=dict(color='black', size=14) # Centered counts
+                textfont=dict(color='black', size=14)
             ))
         
-        # Consistency Label (Enlarged and outside)
         for i, row in summary.iterrows():
             total_val = row['ChaptersRead'] + row['Sessions'] + row['DaysRead'] + row['MissedDays']
             fig.add_annotation(y=row['Name'], x=total_val + 0.5, 
