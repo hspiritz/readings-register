@@ -48,29 +48,23 @@ with st.sidebar.form(key="reading_form", clear_on_submit=True):
     phone_number = st.text_input("Phone Number")
     submit_button = st.form_submit_button(label="Submit / Gửi")
 
-# --- SUBMISSION LOGIC ---
 if submit_button:
     try:
         gc = gspread.service_account_from_dict(st.secrets["gcp_service_account"])
         sh = gc.open_by_url(SHEET_URL)
         ws = sh.worksheet("readings-register")
         ws.append_row([input_timestamp, custom_name if selected_name=="Others" else selected_name, reading_ref, int(chapters), god_spoke, god_obey, phone_number])
-        
-        # Wait and Reload
         time.sleep(3) 
         st.rerun() 
     except Exception as e:
         st.sidebar.error(f"Save failed: {e}")
 
 # --- MAIN PAGE ---
+raw_df = fetch_sheet_records()
 st.markdown("<h1>📚 Readings Register</h1>", unsafe_allow_html=True)
 
-# FORCE REFRESH BUTTON
-if st.button("🔄 Refresh Data (Click here if data is missing)"):
+if st.button("🔄 Refresh Data (Click if data is missing)"):
     st.rerun()
-
-# ALWAYS FETCH LIVE DATA
-raw_df = fetch_sheet_records()
 
 col1, col2 = st.columns([1, 2])
 filter_mode = col1.radio("Mode", ["Current Month", "Custom Range"], horizontal=True)
@@ -79,8 +73,12 @@ start_date = today.replace(day=1) if "Month" in filter_mode else col2.date_input
 end_date = today if "Month" in filter_mode else col2.date_input("End", today)
 
 if not raw_df.empty:
-    raw_df["ParsedDate"] = pd.to_datetime(raw_df["Timestamp"], format='mixed', errors='coerce').dt.date
-    filtered_df = raw_df[(raw_df["ParsedDate"] >= start_date) & (raw_df["ParsedDate"] <= end_date)]
+    # --- CRITICAL FIX: dayfirst=True forces DD-MM-YYYY format ---
+    raw_df["ParsedDate"] = pd.to_datetime(raw_df["Timestamp"], dayfirst=True, errors='coerce').dt.date
+    
+    # Filter out any rows that failed to parse (NaT) to be safe
+    filtered_df = raw_df[raw_df["ParsedDate"].notna()]
+    filtered_df = filtered_df[(filtered_df["ParsedDate"] >= start_date) & (filtered_df["ParsedDate"] <= end_date)]
     
     if not filtered_df.empty:
         days_range = (end_date - start_date).days + 1
@@ -91,18 +89,15 @@ if not raw_df.empty:
         
         # --- GRAPH ---
         fig = go.Figure()
-        
         metrics = [
             ("ChaptersRead", "Chapters", "#4169E1"),
             ("Sessions", "Sessions", "#32CD32"),
             ("DaysRead", "Days Read", "#FFD700"),
             ("MissedDays", "Missed Days", "#FF00FF")
         ]
-        
         for col, label, color in metrics:
             fig.add_trace(go.Bar(x=summary[col], y=summary['Name'], name=label, orientation='h', marker_color=color, text=summary[col], textposition='inside'))
         
-        # Consistency Annotation
         for i, row in summary.iterrows():
             total_val = row['ChaptersRead'] + row['Sessions'] + row['DaysRead'] + row['MissedDays']
             fig.add_annotation(y=row['Name'], x=total_val, 
