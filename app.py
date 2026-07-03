@@ -1,6 +1,6 @@
 import streamlit as st
 import pandas as pd
-import plotly.express as px
+import plotly.graph_objects as go
 import gspread
 import time
 from datetime import datetime
@@ -21,7 +21,7 @@ st.markdown("""
 SHEET_URL = "https://docs.google.com/spreadsheets/d/1iPxF9ftWROX-_BbBBGKC3rkgRn5QcCIrvcbB3jVoH1g/edit?usp=sharing"
 USERS = ["Katelyn", "Thoa", "Ruth", "Sarah", "Tham", "Tina", "Hannah", "hs", "Others"]
 
-# --- DATA FETCHING (No Caching = Real Time) ---
+# --- DATA FETCHING (No Cache = Always Fresh) ---
 def fetch_sheet_records():
     try:
         gc = gspread.service_account_from_dict(st.secrets["gcp_service_account"])
@@ -53,16 +53,15 @@ if submit_button:
         ws = sh.worksheet("readings-register")
         ws.append_row([input_timestamp, custom_name if selected_name=="Others" else selected_name, reading_ref, int(chapters), god_spoke, god_obey, ""])
         
-        # Force wait for Google Sheets to index the new row
-        time.sleep(2) 
+        # Pause to let Google Sheets index the new row
+        time.sleep(2)
+        # Rerun forces the app to reload the data immediately
         st.rerun() 
     except Exception as e:
         st.sidebar.error(f"Save failed: {e}")
 
 # --- MAIN PAGE ---
-# Always fetch fresh data from source
 raw_df = fetch_sheet_records()
-
 st.markdown("<h1>📚 Readings Register</h1>", unsafe_allow_html=True)
 
 col1, col2 = st.columns([1, 2])
@@ -81,20 +80,34 @@ if not raw_df.empty:
         summary = filtered_df.groupby("Name").agg({"ChaptersRead": "sum", "Timestamp": "count"}).rename(columns={"Timestamp": "Sessions"}).reset_index()
         summary["DaysRead"] = filtered_df.groupby("Name")["ParsedDate"].nunique().values
         summary["MissedDays"] = days_range - summary["DaysRead"]
-        summary["Consistency %"] = ((summary["DaysRead"] / days_range) * 100).round(1)
+        summary["Consistency %"] = ((summary["DaysRead"] / days_range) * 100).round(0).astype(int)
         
-        # --- STACKED BAR CHART (ONLY COUNTS) ---
+        # --- CUSTOM STACKED BAR CHART ---
         st.write("### 📊 Activity Summary")
-        melted = summary.melt(id_vars="Name", value_vars=["ChaptersRead", "Sessions", "DaysRead", "MissedDays"], var_name="Metric", value_name="Value")
         
-        fig = px.bar(melted, x="Value", y="Name", color="Metric", orientation='h', barmode="stack", text="Value")
-        fig.update_traces(texttemplate='%{text}', textposition='inside')
+        fig = go.Figure()
+        
+        # Add the 4 segments (Stacked)
+        # 1. Chapters (Blue)
+        fig.add_trace(go.Bar(x=summary['Name'], y=summary['ChaptersRead'], name='Total Chapters', marker_color='#4169E1', text=summary['ChaptersRead'], textposition='inside'))
+        # 2. Sessions (Green)
+        fig.add_trace(go.Bar(x=summary['Name'], y=summary['Sessions'], name='Sessions', marker_color='#32CD32', text=summary['Sessions'], textposition='inside'))
+        # 3. DaysRead (Yellow)
+        fig.add_trace(go.Bar(x=summary['Name'], y=summary['DaysRead'], name='Days Read', marker_color='#FFD700', text=summary['DaysRead'], textposition='inside'))
+        # 4. MissedDays (Magenta)
+        fig.add_trace(go.Bar(x=summary['Name'], y=summary['MissedDays'], name='Missed Days', marker_color='#FF00FF', text=summary['MissedDays'], textposition='inside'))
+        
+        # Add Percentage Labels at the top of the bars
+        for i, row in summary.iterrows():
+            total_y = row['ChaptersRead'] + row['Sessions'] + row['DaysRead'] + row['MissedDays']
+            fig.add_annotation(
+                x=row['Name'], y=total_y + 0.5, 
+                text=f"{row['Consistency %']}%", 
+                showarrow=False, font=dict(size=14, color="white")
+            )
+            
+        fig.update_layout(barmode='stack', plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)', font_color="white")
         st.plotly_chart(fig, use_container_width=True)
-        
-        # --- CONSISTENCY METRICS TABLE (DISPLAYED SEPARATELY) ---
-        st.write("### 🎯 Consistency %")
-        # Displaying only Name and Consistency %
-        st.dataframe(summary[["Name", "Consistency %"]].sort_values(by="Consistency %", ascending=False), use_container_width=True)
     
     st.write("### 📋 Shared Reflection Journal")
     st.dataframe(filtered_df.sort_values(by="ParsedDate", ascending=False), use_container_width=True)
