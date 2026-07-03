@@ -21,7 +21,7 @@ st.markdown("""
 SHEET_URL = "https://docs.google.com/spreadsheets/d/1iPxF9ftWROX-_BbBBGKC3rkgRn5QcCIrvcbB3jVoH1g/edit?usp=sharing"
 USERS = ["Katelyn", "Thoa", "Ruth", "Sarah", "Tham", "Tina", "Hannah", "hs", "Others"]
 
-# --- INITIAL DATA FETCH ---
+# --- DATA FETCHING ---
 def fetch_sheet_records():
     try:
         gc = gspread.service_account_from_dict(st.secrets["gcp_service_account"])
@@ -30,12 +30,8 @@ def fetch_sheet_records():
         data = worksheet.get_all_records()
         return pd.DataFrame(data) if data else pd.DataFrame(columns=["Timestamp", "Name", "BibleReference", "ChaptersRead", "GodSpoke", "GodObey", "Phone"])
     except Exception as e:
-        st.error(f"Connection Error: {e}")
+        st.error(f"Error: {e}")
         return pd.DataFrame()
-
-# Initialize session state so the app remembers data
-if "df" not in st.session_state:
-    st.session_state.df = fetch_sheet_records()
 
 # --- SIDEBAR FORM ---
 st.sidebar.markdown("### 📝 Entry Form <span class='vn-blue'>(Đơn Nhập Liệu)</span>", unsafe_allow_html=True)
@@ -52,22 +48,16 @@ with st.sidebar.form(key="reading_form", clear_on_submit=True):
     phone_number = st.text_input("Phone Number")
     submit_button = st.form_submit_button(label="Submit / Gửi")
 
+# --- SUBMISSION LOGIC ---
 if submit_button:
     try:
-        # 1. Save to Google Sheets
         gc = gspread.service_account_from_dict(st.secrets["gcp_service_account"])
         sh = gc.open_by_url(SHEET_URL)
         ws = sh.worksheet("readings-register")
-        name_entry = custom_name if selected_name=="Others" else selected_name
-        ws.append_row([input_timestamp, name_entry, reading_ref, int(chapters), god_spoke, god_obey, phone_number])
+        ws.append_row([input_timestamp, custom_name if selected_name=="Others" else selected_name, reading_ref, int(chapters), god_spoke, god_obey, phone_number])
         
-        # 2. Update Local Session State IMMEDIATELY (Instant UI Update)
-        new_row = {
-            "Timestamp": input_timestamp, "Name": name_entry, "BibleReference": reading_ref,
-            "ChaptersRead": int(chapters), "GodSpoke": god_spoke, "GodObey": god_obey, "Phone": phone_number
-        }
-        st.session_state.df = pd.concat([pd.DataFrame([new_row]), st.session_state.df], ignore_index=True)
-        
+        # Wait and Reload
+        time.sleep(3) 
         st.rerun() 
     except Exception as e:
         st.sidebar.error(f"Save failed: {e}")
@@ -75,8 +65,12 @@ if submit_button:
 # --- MAIN PAGE ---
 st.markdown("<h1>📚 Readings Register</h1>", unsafe_allow_html=True)
 
-# Load data from state
-raw_df = st.session_state.df
+# FORCE REFRESH BUTTON
+if st.button("🔄 Refresh Data (Click here if data is missing)"):
+    st.rerun()
+
+# ALWAYS FETCH LIVE DATA
+raw_df = fetch_sheet_records()
 
 col1, col2 = st.columns([1, 2])
 filter_mode = col1.radio("Mode", ["Current Month", "Custom Range"], horizontal=True)
@@ -108,6 +102,7 @@ if not raw_df.empty:
         for col, label, color in metrics:
             fig.add_trace(go.Bar(x=summary[col], y=summary['Name'], name=label, orientation='h', marker_color=color, text=summary[col], textposition='inside'))
         
+        # Consistency Annotation
         for i, row in summary.iterrows():
             total_val = row['ChaptersRead'] + row['Sessions'] + row['DaysRead'] + row['MissedDays']
             fig.add_annotation(y=row['Name'], x=total_val, 
