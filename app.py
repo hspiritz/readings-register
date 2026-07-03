@@ -14,6 +14,7 @@ st.markdown("""
         .stApp { background-color: #1e120b; color: #ffffff; }
         [data-testid="stSidebar"] { background-color: #2c1d16; }
         .vn-blue { color: #00F0FF !important; }
+        .top-right-tip { text-align: right; font-size: 14px; margin-bottom: 10px; }
     </style>
 """, unsafe_allow_html=True)
 
@@ -33,21 +34,19 @@ def fetch_sheet_records():
         return pd.DataFrame()
 
 # --- SIDEBAR FORM ---
-st.sidebar.markdown("### 📝 Entry Form <span class='vn-blue'>(Đơn Nhập Liệu)</span>", unsafe_allow_html=True)
+st.sidebar.markdown("### 📝 <span class='vn-blue'>Đơn Nhập Liệu</span>", unsafe_allow_html=True)
 selected_name = st.sidebar.selectbox("User", options=USERS, key="user_select")
 custom_name = st.sidebar.text_input("Name (Họ và Tên)") if selected_name == "Others" else ""
 
 with st.sidebar.form(key="reading_form", clear_on_submit=True):
-    # Using YYYY-MM-DD for consistency with your older data
     malaysia_time = datetime.utcnow() + timedelta(hours=8)
     input_timestamp = malaysia_time.strftime("%Y-%m-%d %H:%M:%S")
-    
     reading_ref = st.text_input("Bible Reference")
     chapters = st.number_input("Chapters", min_value=0, step=1, value=0)
-    god_spoke = st.text_area("What God spoke / Điều Chúa phán")
-    god_obey = st.text_area("What to obey God / Điều cần vâng lời")
+    god_spoke = st.text_area("What God spoke / <span class='vn-blue'>Điều Chúa phán</span>", unsafe_allow_html=True)
+    god_obey = st.text_area("What to obey God / <span class='vn-blue'>Điều cần vâng lời</span>", unsafe_allow_html=True)
     phone_number = st.text_input("Phone Number")
-    submit_button = st.form_submit_button(label="Submit / Gửi")
+    submit_button = st.form_submit_button(label="Submit / <span class='vn-blue'>Gửi</span>", unsafe_allow_html=True)
 
 if submit_button:
     try:
@@ -58,14 +57,18 @@ if submit_button:
         time.sleep(3) 
         st.rerun() 
     except Exception as e:
-        st.sidebar.error(f"Save failed: {e}")
+        st.sidebar.error(f"Save failed")
 
 # --- MAIN PAGE ---
-raw_df = fetch_sheet_records()
-st.markdown("<h1>📚 Readings Register</h1>", unsafe_allow_html=True)
+# Header Row with Mobile Tip
+col_title, col_tip = st.columns([2, 1])
+col_title.markdown("<h1>Readings Register</h1>", unsafe_allow_html=True)
+col_tip.markdown('<div class="top-right-tip"><span class="vn-blue">Nhấn vào >>> để mở menu nhập liệu</span></div>', unsafe_allow_html=True)
 
-if st.button("🔄 Refresh View"):
+if st.button("🔄 Refresh Data"):
     st.rerun()
+
+raw_df = fetch_sheet_records()
 
 col1, col2 = st.columns([1, 2])
 filter_mode = col1.radio("Mode", ["Current Month", "Custom Range"], horizontal=True)
@@ -74,14 +77,8 @@ start_date = today.replace(day=1) if "Month" in filter_mode else col2.date_input
 end_date = today if "Month" in filter_mode else col2.date_input("End", today)
 
 if not raw_df.empty:
-    # --- FIXED DATE PARSING ---
-    # format='mixed' allows the code to understand BOTH 2026-06-08 and 03-07-2026
     raw_df["ParsedDate"] = pd.to_datetime(raw_df["Timestamp"], format='mixed', errors='coerce').dt.date
-    
-    # Drop rows that failed to parse
     filtered_df = raw_df[raw_df["ParsedDate"].notna()]
-    
-    # Filter by range
     filtered_df = filtered_df[(filtered_df["ParsedDate"] >= start_date) & (filtered_df["ParsedDate"] <= end_date)]
     
     if not filtered_df.empty:
@@ -92,22 +89,41 @@ if not raw_df.empty:
         summary["Consistency %"] = ((summary["DaysRead"] / days_range) * 100).round(0).astype(int)
         
         # --- GRAPH ---
-        fig = go.Figure()
-        metrics = [
-            ("ChaptersRead", "Chapters", "#4169E1"),
-            ("Sessions", "Sessions", "#32CD32"),
-            ("DaysRead", "Days Read", "#FFD700"),
-            ("MissedDays", "Missed Days", "#FF00FF")
-        ]
-        for col, label, color in metrics:
-            fig.add_trace(go.Bar(x=summary[col], y=summary['Name'], name=label, orientation='h', marker_color=color, text=summary[col], textposition='inside'))
+        st.write("### Reading Progress Tracking <span class='vn-blue'>(Theo Dõi Tiến Độ Đọc Kinh Thánh)</span>", unsafe_allow_html=True)
         
+        fig = go.Figure()
+        
+        # Pastel Color Palette
+        pastel_colors = ['#AEC6CF', '#90EE90', '#FDFD96', '#FFB347']
+        
+        metrics = [
+            ("ChaptersRead", "Chapters", pastel_colors[0]),
+            ("Sessions", "Sessions", pastel_colors[1]),
+            ("DaysRead", "Days Read", pastel_colors[2]),
+            ("MissedDays", "Missed Days", pastel_colors[3])
+        ]
+        
+        for col, label, color in metrics:
+            fig.add_trace(go.Bar(
+                x=summary[col], y=summary['Name'], name=label, 
+                orientation='h', marker_color=color, 
+                text=summary[col], textposition='inside',
+                textfont=dict(color='black', size=14) # Centered counts
+            ))
+        
+        # Consistency Label (Enlarged and outside)
         for i, row in summary.iterrows():
             total_val = row['ChaptersRead'] + row['Sessions'] + row['DaysRead'] + row['MissedDays']
-            fig.add_annotation(y=row['Name'], x=total_val, 
-                               text=f"  {row['Consistency %']}%", showarrow=False, xanchor='left', font=dict(color="white", size=14))
+            fig.add_annotation(y=row['Name'], x=total_val + 0.5, 
+                               text=f"<b>{row['Consistency %']}%</b>", 
+                               showarrow=False, xanchor='left', 
+                               font=dict(color="#00F0FF", size=22))
         
-        fig.update_layout(barmode='stack', plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)', font_color="white", showlegend=True, xaxis=dict(showgrid=False), yaxis=dict(showgrid=False))
+        fig.update_layout(
+            barmode='stack', plot_bgcolor='rgba(0,0,0,0)', 
+            paper_bgcolor='rgba(0,0,0,0)', font_color="white", 
+            showlegend=True, xaxis=dict(showgrid=False), yaxis=dict(showgrid=False)
+        )
         st.plotly_chart(fig, use_container_width=True)
     
     st.write("### 📋 Shared Reflection Journal")
