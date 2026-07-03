@@ -3,7 +3,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import gspread
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 # --- PAGE CONFIG ---
 st.set_page_config(page_title="Readings Register", layout="wide")
@@ -21,9 +21,10 @@ st.markdown("""
 SHEET_URL = "https://docs.google.com/spreadsheets/d/1iPxF9ftWROX-_BbBBGKC3rkgRn5QcCIrvcbB3jVoH1g/edit?usp=sharing"
 USERS = ["Katelyn", "Thoa", "Ruth", "Sarah", "Tham", "Tina", "Hannah", "hs", "Others"]
 
-# --- DATA FETCHING (No Caching - Forces Live Data) ---
+# --- DATA FETCHING (Zero Caching) ---
 def fetch_sheet_records():
     try:
+        # Create a new connection every single time
         gc = gspread.service_account_from_dict(st.secrets["gcp_service_account"])
         sh = gc.open_by_url(SHEET_URL)
         worksheet = sh.worksheet("readings-register") 
@@ -39,7 +40,10 @@ selected_name = st.sidebar.selectbox("User", options=USERS, key="user_select")
 custom_name = st.sidebar.text_input("Name (Họ và Tên)") if selected_name == "Others" else ""
 
 with st.sidebar.form(key="reading_form", clear_on_submit=True):
-    input_timestamp = datetime.now().strftime("%d-%m-%Y %H:%M:%S")
+    # Malaysia Time (UTC+8)
+    malaysia_time = datetime.utcnow() + timedelta(hours=8)
+    input_timestamp = malaysia_time.strftime("%d-%m-%Y %H:%M:%S")
+    
     reading_ref = st.text_input("Bible Reference")
     chapters = st.number_input("Chapters", min_value=0, step=1, value=0)
     god_spoke = st.text_area("What God spoke / Điều Chúa phán")
@@ -53,18 +57,15 @@ if submit_button:
         ws = sh.worksheet("readings-register")
         ws.append_row([input_timestamp, custom_name if selected_name=="Others" else selected_name, reading_ref, int(chapters), god_spoke, god_obey, ""])
         
-        # --- THE FIX ---
-        # Allow Google Sheets 2 seconds to index the row before reloading
-        time.sleep(2)
-        # Rerun forces the app to restart and re-run fetch_sheet_records() immediately
+        # Give Google time to process (3 seconds)
+        time.sleep(3)
+        # Rerun to force full page reload
         st.rerun() 
     except Exception as e:
         st.sidebar.error(f"Save failed: {e}")
 
 # --- MAIN PAGE ---
-# Always fetch live data
 raw_df = fetch_sheet_records()
-
 st.markdown("<h1>📚 Readings Register</h1>", unsafe_allow_html=True)
 
 col1, col2 = st.columns([1, 2])
@@ -78,54 +79,32 @@ if not raw_df.empty:
     filtered_df = raw_df[(raw_df["ParsedDate"] >= start_date) & (raw_df["ParsedDate"] <= end_date)]
     
     if not filtered_df.empty:
-        # --- CALCULATIONS ---
         days_range = (end_date - start_date).days + 1
         summary = filtered_df.groupby("Name").agg({"ChaptersRead": "sum", "Timestamp": "count"}).rename(columns={"Timestamp": "Sessions"}).reset_index()
         summary["DaysRead"] = filtered_df.groupby("Name")["ParsedDate"].nunique().values
         summary["MissedDays"] = days_range - summary["DaysRead"]
         summary["Consistency %"] = ((summary["DaysRead"] / days_range) * 100).round(0).astype(int)
         
-        # --- CUSTOM GRAPH (COUNTS IN STACK, % AS TEXT OUTSIDE) ---
+        # --- GRAPH ---
         fig = go.Figure()
-
-        # Add Stacked Bars (Counts)
-        metrics_to_plot = [
+        
+        # Add the 4 stacked metrics
+        metrics = [
             ("ChaptersRead", "Chapters", "#4169E1"),
             ("Sessions", "Sessions", "#32CD32"),
             ("DaysRead", "Days Read", "#FFD700"),
             ("MissedDays", "Missed Days", "#FF00FF")
         ]
-
-        for col_name, display_name, color in metrics_to_plot:
-            fig.add_trace(go.Bar(
-                x=summary[col_name], y=summary['Name'], 
-                name=display_name, orientation='h',
-                marker_color=color,
-                text=summary[col_name], textposition='inside'
-            ))
-
-        # Add Percentage Text (Outside/End)
-        for i, row in summary.iterrows():
-            fig.add_annotation(
-                y=row['Name'],
-                x=(row['ChaptersRead'] + row['Sessions'] + row['DaysRead'] + row['MissedDays']),
-                text=f"  {row['Consistency %']}%",
-                showarrow=False,
-                xanchor='left',
-                font=dict(size=14, color="white")
-            )
-
-        fig.update_layout(
-            barmode='stack', 
-            plot_bgcolor='rgba(0,0,0,0)', 
-            paper_bgcolor='rgba(0,0,0,0)', 
-            font_color="white",
-            showlegend=True,
-            xaxis=dict(showgrid=False),
-            yaxis=dict(showgrid=False)
-        )
         
-        st.write("### 📊 Activity Summary")
+        for col, label, color in metrics:
+            fig.add_trace(go.Bar(x=summary[col], y=summary['Name'], name=label, orientation='h', marker_color=color, text=summary[col], textposition='inside'))
+        
+        # Add Percentage outside
+        for i, row in summary.iterrows():
+            fig.add_annotation(y=row['Name'], x=row['ChaptersRead'] + row['Sessions'] + row['DaysRead'] + row['MissedDays'], 
+                               text=f"  {row['Consistency %']}%", showarrow=False, xanchor='left', font=dict(color="white"))
+        
+        fig.update_layout(barmode='stack', plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)', font_color="white", showlegend=True)
         st.plotly_chart(fig, use_container_width=True)
     
     st.write("### 📋 Shared Reflection Journal")
