@@ -13,7 +13,6 @@ st.markdown("""
         .stApp { background-color: #1e120b; color: #ffffff; }
         [data-testid="stSidebar"] { background-color: #2c1d16; }
         .vn-blue { color: #00F0FF !important; }
-        .blue-divider { border: 0; height: 1px; background: #00F0FF; margin: 10px 0 !important; }
     </style>
 """, unsafe_allow_html=True)
 
@@ -21,8 +20,7 @@ st.markdown("""
 SHEET_URL = "https://docs.google.com/spreadsheets/d/1iPxF9ftWROX-_BbBBGKC3rkgRn5QcCIrvcbB3jVoH1g/edit?usp=sharing"
 USERS = ["Katelyn", "Thoa", "Ruth", "Sarah", "Tham", "Tina", "Hannah", "hs", "Others"]
 
-# --- DATA FETCHING ---
-@st.cache_data(ttl=60)
+# --- DATA FETCHING (No Cache to ensure immediate updates) ---
 def fetch_sheet_records():
     try:
         gc = gspread.service_account_from_dict(st.secrets["gcp_service_account"])
@@ -30,24 +28,25 @@ def fetch_sheet_records():
         worksheet = sh.worksheet("readings-register") 
         data = worksheet.get_all_records()
         df = pd.DataFrame(data) if data else pd.DataFrame(columns=["Timestamp", "Name", "BibleReference", "ChaptersRead", "GodSpoke", "GodObey", "Phone"])
-        return df, "Connected"
+        return df
     except Exception as e:
-        return pd.DataFrame(), f"Error: {e}"
+        st.error(f"Error fetching data: {e}")
+        return pd.DataFrame()
 
-# Load initial data
-raw_df, status = fetch_sheet_records()
+# Load live data
+raw_df = fetch_sheet_records()
 
 # --- SIDEBAR FORM ---
-st.sidebar.markdown("### 📝 Entry Form <span class='vn-blue'>(Đơn Nhập Liệu)</span>", unsafe_allow_html=True)
+st.sidebar.markdown("### 📝 Entry Form", unsafe_allow_html=True)
 selected_name = st.sidebar.selectbox("User", options=USERS, key="user_select")
-custom_name = st.sidebar.text_input("Name (Họ và Tên)") if selected_name == "Others" else ""
+custom_name = st.sidebar.text_input("Name") if selected_name == "Others" else ""
 
 with st.sidebar.form(key="reading_form", clear_on_submit=True):
     input_timestamp = datetime.now().strftime("%d-%m-%Y %H:%M:%S")
     reading_ref = st.text_input("Bible Reference")
     chapters = st.number_input("Chapters", min_value=0, step=1, value=0)
-    god_spoke = st.text_area("What God spoke / Điều Chúa phán")
-    god_obey = st.text_area("What to obey God / Điều cần vâng lời")
+    god_spoke = st.text_area("What God spoke")
+    god_obey = st.text_area("What to obey")
     submit_button = st.form_submit_button(label="Submit / Gửi")
 
 if submit_button:
@@ -56,9 +55,7 @@ if submit_button:
         sh = gc.open_by_url(SHEET_URL)
         ws = sh.worksheet("readings-register")
         ws.append_row([input_timestamp, custom_name if selected_name=="Others" else selected_name, reading_ref, int(chapters), god_spoke, god_obey, ""])
-        
-        # CLEAR CACHE AND RERUN IMMEDIATELY
-        st.cache_data.clear()
+        # No cache to clear, just force a reload
         st.rerun() 
     except Exception as e:
         st.sidebar.error(f"Save failed: {e}")
@@ -88,16 +85,11 @@ if not raw_df.empty:
         st.write("### 📊 Activity Summary")
         melted = summary.melt(id_vars="Name", value_vars=["ChaptersRead", "Sessions", "DaysRead", "MissedDays", "Consistency %"], var_name="Metric", value_name="Value")
         
-        # Create chart with text labels
         fig = px.bar(melted, x="Value", y="Name", color="Metric", orientation='h', barmode="stack", text="Value")
-        
-        # Force text labels to appear inside the bars
         fig.update_traces(texttemplate='%{text}', textposition='inside')
-        fig.update_layout(uniformtext_mode='hide', uniformtext_minsize=8)
-        
         st.plotly_chart(fig, use_container_width=True)
     
     st.write("### 📋 Shared Reflection Journal")
     st.dataframe(filtered_df.sort_values(by="ParsedDate", ascending=False), use_container_width=True)
 else:
-    st.info("No data for this date range.")
+    st.info("No data available.")
