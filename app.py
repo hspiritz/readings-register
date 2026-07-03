@@ -30,7 +30,7 @@ def fetch_sheet_records():
         sh = gc.open_by_url(SHEET_URL)
         worksheet = sh.worksheet("readings-register") 
         data = worksheet.get_all_records()
-        return pd.DataFrame(data) if data else pd.DataFrame(columns=["Timestamp", "Name", "BibleReference", "ChaptersRead", "GodSpoke", "GodObey", "Phone"])
+        return pd.DataFrame(data) if data else pd.DataFrame(columns=["Timestamp", "Name", "BibleReference", "ChaptersRead", "GodSpoke", "GodObey"])
     except Exception:
         return pd.DataFrame()
 
@@ -64,6 +64,7 @@ if submit_button:
         gc = gspread.service_account_from_dict(st.secrets["gcp_service_account"])
         sh = gc.open_by_url(SHEET_URL)
         ws = sh.worksheet("readings-register")
+        # Ensure correct list size (7 items) to match sheet
         row_data = [str(input_timestamp), str(custom_name if selected_name=="Others" else selected_name), str(reading_ref), str(int(chapters)), str(god_spoke), str(god_obey), ""]
         ws.append_row(row_data, value_input_option='USER_ENTERED')
         time.sleep(2) 
@@ -84,8 +85,8 @@ raw_df = fetch_sheet_records()
 col1, col2 = st.columns([1, 2])
 filter_mode = col1.radio("Mode", ["Current Month", "Custom Range"], horizontal=True)
 today = datetime.now().date()
-start_date = today.replace(day=1) if "Mode" == "Current Month" else col2.date_input("Start", today.replace(day=1))
-end_date = today if "Mode" == "Current Month" else col2.date_input("End", today)
+start_date = today.replace(day=1) if filter_mode == "Current Month" else col2.date_input("Start", today.replace(day=1))
+end_date = today if filter_mode == "Current Month" else col2.date_input("End", today)
 
 if not raw_df.empty:
     raw_df["ParsedDate"] = pd.to_datetime(raw_df["Timestamp"], format='mixed', errors='coerce').dt.date
@@ -120,7 +121,7 @@ if not raw_df.empty:
                 textfont=dict(color='black', size=14)
             ))
         
-        # Consistency Dummy Trace
+        # Legend Item for Consistency
         fig.add_trace(go.Scatter(x=[None], y=[None], mode='markers', name='Consistency (Sự Kiên Trì)', marker=dict(color='#00F0FF')))
         
         # Annotations
@@ -129,7 +130,7 @@ if not raw_df.empty:
             fig.add_annotation(y=row['Name'], x=total_val + 0.5, 
                                text=f"<b>{row['Consistency %']}%</b>", 
                                showarrow=False, xanchor='left', 
-                               font=dict(color="#00F0FF", size=22))
+                               font=dict(color="#00F0FF", size=20))
         
         fig.update_layout(
             barmode='stack', plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)', 
@@ -139,10 +140,10 @@ if not raw_df.empty:
         )
         st.plotly_chart(fig, use_container_width=True)
         
-        st.write("### 📋 <span class='white-text'>Shared Reflection Journal</span> <span class='vn-blue'>(Nhật Ký Phản Hồi)</span>", unsafe_allow_html=True)
+        st.markdown("### 📋 <span class='white-text'>Shared Reflection Journal</span> <span class='vn-blue'>(Nhật Ký Phản Hồi)</span>", unsafe_allow_html=True)
         cols_to_show = ['Timestamp', 'Name', 'BibleReference', 'ChaptersRead', 'GodSpoke', 'GodObey']
         st.dataframe(filtered_df.sort_values(by="Timestamp", ascending=False)[cols_to_show], use_container_width=True)
     else:
-        st.info("No data available.")
+        st.info("No data in this range.")
 else:
     st.info("No data available.")
