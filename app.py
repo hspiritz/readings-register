@@ -38,10 +38,11 @@ def fetch_sheet_records():
 st.sidebar.markdown("### 📝 <span class='white-text'>Đơn Nhập Liệu</span> <span class='vn-blue'>(Entry Form)</span>", unsafe_allow_html=True)
 
 st.sidebar.markdown("<span class='white-text'>User</span> <span class='vn-blue'>(Người Dùng)</span>", unsafe_allow_html=True)
-selected_name = st.sidebar.selectbox("", options=USERS, key="user_select")
+selected_name = st.sidebar.selectbox("", options=USERS)
 custom_name = st.sidebar.text_input("Name (Họ và Tên)") if selected_name == "Others" else ""
 
 with st.sidebar.form(key="reading_form", clear_on_submit=True):
+    # Timestamp
     malaysia_time = datetime.utcnow() + timedelta(hours=8)
     input_timestamp = malaysia_time.strftime("%Y-%m-%d %H:%M:%S")
     
@@ -64,13 +65,12 @@ if submit_button:
         gc = gspread.service_account_from_dict(st.secrets["gcp_service_account"])
         sh = gc.open_by_url(SHEET_URL)
         ws = sh.worksheet("readings-register")
-        # Ensure correct list size (7 items) to match sheet
         row_data = [str(input_timestamp), str(custom_name if selected_name=="Others" else selected_name), str(reading_ref), str(int(chapters)), str(god_spoke), str(god_obey), ""]
         ws.append_row(row_data, value_input_option='USER_ENTERED')
         time.sleep(2) 
         st.rerun() 
     except Exception as e:
-        st.sidebar.error(f"Save failed")
+        st.sidebar.error("Error saving data.")
 
 # --- MAIN PAGE ---
 col_title, col_tip = st.columns([2, 1])
@@ -94,7 +94,7 @@ if not raw_df.empty:
     filtered_df = raw_df[(raw_df["ParsedDate"] >= start_date) & (raw_df["ParsedDate"] <= end_date)]
     
     if not filtered_df.empty:
-        # --- CALCULATIONS ---
+        # Metrics Calculation
         summary = filtered_df.groupby("Name").agg({"ChaptersRead": "sum", "Timestamp": "count"}).rename(columns={"Timestamp": "Sessions"}).reset_index()
         summary["DaysRead"] = filtered_df.groupby("Name")["ParsedDate"].nunique().values
         days_range = max(1, (end_date - start_date).days + 1)
@@ -121,10 +121,8 @@ if not raw_df.empty:
                 textfont=dict(color='black', size=14)
             ))
         
-        # Legend Item for Consistency
         fig.add_trace(go.Scatter(x=[None], y=[None], mode='markers', name='Consistency (Sự Kiên Trì)', marker=dict(color='#00F0FF')))
         
-        # Annotations
         for i, row in summary.iterrows():
             total_val = row['ChaptersRead'] + row['Sessions'] + row['DaysRead'] + row['MissedDays']
             fig.add_annotation(y=row['Name'], x=total_val + 0.5, 
@@ -141,8 +139,7 @@ if not raw_df.empty:
         st.plotly_chart(fig, use_container_width=True)
         
         st.markdown("### 📋 <span class='white-text'>Shared Reflection Journal</span> <span class='vn-blue'>(Nhật Ký Phản Hồi)</span>", unsafe_allow_html=True)
-        cols_to_show = ['Timestamp', 'Name', 'BibleReference', 'ChaptersRead', 'GodSpoke', 'GodObey']
-        st.dataframe(filtered_df.sort_values(by="Timestamp", ascending=False)[cols_to_show], use_container_width=True)
+        st.dataframe(filtered_df.sort_values(by="Timestamp", ascending=False)[['Timestamp', 'Name', 'BibleReference', 'ChaptersRead', 'GodSpoke', 'GodObey']], use_container_width=True)
     else:
         st.info("No data in this range.")
 else:
