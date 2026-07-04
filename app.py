@@ -7,19 +7,11 @@ from datetime import datetime, timedelta
 # --- PAGE CONFIG ---
 st.set_page_config(page_title="Readings Register", layout="wide")
 
-# --- CSS STYLING ---
-st.markdown("""
-    <style>
-        .stApp { background-color: #1e120b; color: #ffffff; }
-        h1, h2, h3 { color: #00F0FF !important; }
-    </style>
-""", unsafe_allow_html=True)
-
 # --- CONFIG ---
 SHEET_URL = "https://docs.google.com/spreadsheets/d/1iPxF9ftWROX-_BbBBGKC3rkgRn5QcCIrvcbB3jVoH1g/edit?usp=sharing"
 USERS = ["Katelyn", "Thoa", "Ruth", "Sarah", "Tham", "Tina", "Hannah", "hs", "Others"]
 
-# --- CALLBACK ---
+# --- CALLBACK (Do NOT put UI code here) ---
 def save_data():
     try:
         gc = gspread.service_account_from_dict(st.secrets["gcp_service_account"])
@@ -31,22 +23,22 @@ def save_data():
         st.cache_data.clear()
         st.session_state.status = "success"
     except Exception as e:
-        st.error(f"Save Error: {e}")
+        st.error(f"Error: {e}")
 
 # --- SIDEBAR ---
-st.sidebar.title("Entry Form (Nhập Dữ Liệu)")
+st.sidebar.title("Entry Form")
 st.sidebar.selectbox("User (Người Dùng)", options=USERS, key="u_sel")
 with st.sidebar.form(key="reading_form", clear_on_submit=True):
-    st.text_input("Bible Reference (Tham Chiếu)", key="ref_in")
-    st.number_input("Total Chapters (Tổng Chương)", min_value=0, step=1, key="chap_in")
-    st.text_area("What God spoke (Điều Chúa phán)", key="spoke_in")
-    st.text_area("To obey (Điều cần vâng lời)", key="obey_in")
+    st.text_input("Bible Ref (Tham Chiếu)", key="ref_in")
+    st.number_input("Chapters (Chương)", min_value=0, step=1, key="chap_in")
+    st.text_area("What God spoke (Chúa phán)", key="spoke_in")
+    st.text_area("To obey (Cần vâng lời)", key="obey_in")
     st.form_submit_button(label="Submit (Gửi)", on_click=save_data)
 
-# --- MAIN PAGE ---
-st.title("Readings Register (Sổ Đọc Kinh Thánh)")
+# --- MAIN PAGE (Static Anchor Pattern) ---
+st.title("Readings Register")
 
-if st.button("Refresh Page (Làm Mới)"):
+if st.button("Refresh Page"):
     st.cache_data.clear()
     st.rerun()
 
@@ -66,28 +58,27 @@ df = fetch_data()
 if not df.empty and 'Timestamp' in df.columns:
     df["ParsedDate"] = pd.to_datetime(df["Timestamp"], format='mixed', errors='coerce').dt.date
     
-    # 1. JOURNAL (Static, no resizing)
-    st.subheader("Reflection Journal (Nhật Ký)")
-    st.table(df.sort_values(by="Timestamp", ascending=False).tail(10)[['Timestamp', 'User', 'BibleReference', 'ChaptersRead', 'GodSpoke', 'GodObey']])
+    # 1. JOURNAL
+    st.subheader("Reflection Journal")
+    st.dataframe(df.sort_values(by="Timestamp", ascending=False).tail(10), use_container_width=True)
 
-    # 2. PROGRESS TRACKING (Chart)
-    st.subheader("Progress Tracking (Tiến Độ)")
+    # 2. PROGRESS (Calculated once, then plotted)
+    st.subheader("Progress Tracking")
     summary = df.groupby("User").agg({"ChaptersRead": "sum", "Timestamp": "count"}).rename(columns={"Timestamp": "Sessions"}).reset_index()
     summary["DaysRead"] = df.groupby("User")["ParsedDate"].nunique().values
-    summary["MissedDays"] = max(0, 30 - summary["DaysRead"])
+    summary["MissedDays"] = 30 - summary["DaysRead"]
     
     fig = go.Figure()
-    fig.add_trace(go.Bar(x=summary["ChaptersRead"], y=summary["User"], name="Chapters", orientation='h', marker_color='#AEC6CF'))
-    fig.add_trace(go.Bar(x=summary["Sessions"], y=summary["User"], name="Sessions", orientation='h', marker_color='#90EE90'))
-    fig.add_trace(go.Bar(x=summary["DaysRead"], y=summary["User"], name="Days", orientation='h', marker_color='#FDFD96'))
-    fig.add_trace(go.Bar(x=summary["MissedDays"], y=summary["User"], name="Missed", orientation='h', marker_color='#FFB347'))
-    fig.update_layout(barmode='stack', plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)', font_color="white", margin=dict(t=10, b=0, l=0, r=0))
+    fig.add_trace(go.Bar(x=summary["ChaptersRead"], y=summary["User"], name="Chapters", orientation='h'))
+    fig.add_trace(go.Bar(x=summary["Sessions"], y=summary["User"], name="Sessions", orientation='h'))
+    fig.add_trace(go.Bar(x=summary["DaysRead"], y=summary["User"], name="Days Read", orientation='h'))
+    fig.add_trace(go.Bar(x=summary["MissedDays"], y=summary["User"], name="Missed", orientation='h'))
+    fig.update_layout(barmode='stack', margin=dict(t=20, b=20, l=0, r=0))
     st.plotly_chart(fig, use_container_width=True)
     
-    # 3. CONSISTENCY (Simple static table)
-    st.subheader("Consistency % (Tỷ Lệ)")
+    # 3. CONSISTENCY (Simple text output, avoids table loop)
+    st.subheader("Consistency %")
     summary["Consistency"] = ((summary["DaysRead"] / 30) * 100).round(0).astype(int).astype(str) + "%"
-    st.table(summary.set_index("User")[["Consistency"]])
-    
+    st.dataframe(summary.set_index("User")[["Consistency"]].transpose(), use_container_width=True)
 else:
     st.write("No data found.")
