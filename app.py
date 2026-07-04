@@ -7,6 +7,15 @@ from datetime import datetime, timedelta
 # --- PAGE CONFIG ---
 st.set_page_config(page_title="Readings Register", layout="wide")
 
+# --- CSS STYLING ---
+st.markdown("""
+    <style>
+        .stApp { background-color: #1e120b; color: #ffffff; }
+        [data-testid="stSidebar"] { background-color: #2c1d16; }
+        h1, h2, h3 { color: #00F0FF !important; }
+    </style>
+""", unsafe_allow_html=True)
+
 # --- CONFIG ---
 SHEET_URL = "https://docs.google.com/spreadsheets/d/1iPxF9ftWROX-_BbBBGKC3rkgRn5QcCIrvcbB3jVoH1g/edit?usp=sharing"
 USERS = ["Katelyn", "Thoa", "Ruth", "Sarah", "Tham", "Tina", "Hannah", "hs", "Others"]
@@ -61,44 +70,27 @@ def fetch_data():
 df = fetch_data()
 
 if not df.empty and 'Timestamp' in df.columns:
+    df["ParsedDate"] = pd.to_datetime(df["Timestamp"], format='mixed', errors='coerce').dt.date
+    
     st.subheader("Reflection Journal")
     display_cols = ['Timestamp', 'User', 'BibleReference', 'ChaptersRead', 'GodSpoke', 'GodObey']
     st.dataframe(df.sort_values(by="Timestamp", ascending=False)[display_cols], use_container_width=True)
 
     st.subheader("Progress Tracking")
     summary = df.groupby("User").agg({"ChaptersRead": "sum", "Timestamp": "count"}).rename(columns={"Timestamp": "Sessions"}).reset_index()
+    # Add new calculations
+    summary["DaysRead"] = df.groupby("User")["ParsedDate"].nunique().values
+    summary["MissedDays"] = 30 - summary["DaysRead"] # Assuming 30 days for now
     
-    # 2-Metric Chart with Labels
     fig = go.Figure()
     
-    # Trace 1: Chapters
-    fig.add_trace(go.Bar(
-        x=summary["ChaptersRead"], 
-        y=summary["User"], 
-        name="Chapters", 
-        orientation='h', 
-        marker_color='#AEC6CF',
-        text=summary["ChaptersRead"],  # Labels added here
-        textposition='inside'          # Label position
-    ))
+    # 4 Traces
+    fig.add_trace(go.Bar(x=summary["ChaptersRead"], y=summary["User"], name="Chapters", orientation='h', marker_color='#AEC6CF', text=summary["ChaptersRead"], textposition='inside'))
+    fig.add_trace(go.Bar(x=summary["Sessions"], y=summary["User"], name="Sessions", orientation='h', marker_color='#90EE90', text=summary["Sessions"], textposition='inside'))
+    fig.add_trace(go.Bar(x=summary["DaysRead"], y=summary["User"], name="Days Read", orientation='h', marker_color='#FDFD96', text=summary["DaysRead"], textposition='inside'))
+    fig.add_trace(go.Bar(x=summary["MissedDays"], y=summary["User"], name="Missed Days", orientation='h', marker_color='#FFB347', text=summary["MissedDays"], textposition='inside'))
     
-    # Trace 2: Sessions
-    fig.add_trace(go.Bar(
-        x=summary["Sessions"], 
-        y=summary["User"], 
-        name="Sessions", 
-        orientation='h', 
-        marker_color='#90EE90',
-        text=summary["Sessions"],      # Labels added here
-        textposition='inside'          # Label position
-    ))
-    
-    fig.update_layout(
-        barmode='stack', 
-        plot_bgcolor='rgba(0,0,0,0)', 
-        paper_bgcolor='rgba(0,0,0,0)', 
-        font_color="white"
-    )
+    fig.update_layout(barmode='stack', plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)', font_color="white")
     st.plotly_chart(fig, use_container_width=True)
 else:
     st.write("No data found.")
