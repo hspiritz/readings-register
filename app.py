@@ -38,14 +38,13 @@ st.sidebar.markdown("User <span class='vn-blue'>(Người Dùng)</span>", unsafe
 selected_name = st.sidebar.selectbox(" ", options=USERS, key="u_sel")
 custom_name = st.sidebar.text_input("Name (Họ và Tên)") if selected_name == "Others" else ""
 
-# The form now uses clear_on_submit=True, and I removed hardcoded 'value=' defaults 
-# to ensure it wipes clean after submission.
+# Form handles clearing automatically via clear_on_submit=True
 with st.sidebar.form(key="reading_form", clear_on_submit=True):
-    st.markdown("Bible Reference <span class='vn-blue'>(Tham Chiếu)</span>", unsafe_allow_html=True)
+    st.markdown("Bible Reference <span class='vn-blue'>(Tham Chiếu Kinh Thánh)</span>", unsafe_allow_html=True)
     reading_ref = st.text_input("", key="ref_in")
     
-    st.markdown("Total Chapters <span class='vn-blue'>(Tổng Chương)</span>", unsafe_allow_html=True)
-    chapters = st.number_input("", min_value=0, step=1, key="chap_in")
+    st.markdown("Total Chapters <span class='vn-blue'>(Tổng Số Chương)</span>", unsafe_allow_html=True)
+    chapters = st.number_input("", min_value=0, step=1, value=0, key="chap_in")
     
     st.markdown("What God spoke <span class='vn-blue'>(Điều Chúa phán)</span>", unsafe_allow_html=True)
     god_spoke = st.text_area("", key="spoke_in")
@@ -62,11 +61,11 @@ if submit_button:
         ws = sh.worksheet("readings-register")
         now = (datetime.utcnow() + timedelta(hours=8)).strftime("%Y-%m-%d %H:%M:%S")
         
-        # Exact 7-column sync (Timestamp, Name, Ref, Chaps, Spoke, Obey, Phone)
-        ws.append_row([now, (custom_name if selected_name=="Others" else selected_name), reading_ref, str(chapters), god_spoke, god_obey, ""], value_input_option='USER_ENTERED')
-        st.success("Entry Saved!")
-        time.sleep(1)
-        st.rerun() 
+        # Exact 7-column write
+        row_data = [now, (custom_name if selected_name=="Others" else selected_name), reading_ref, str(chapters), god_spoke, god_obey, ""]
+        ws.append_row(row_data, value_input_option='USER_ENTERED')
+        st.success("Entry Saved! Click Refresh Data to update.")
+        # NO st.rerun() here to prevent looping crashes
     except Exception as e:
         st.sidebar.error(f"Save error: {e}")
 
@@ -76,6 +75,7 @@ st.markdown("<h1>Readings Register</h1>", unsafe_allow_html=True)
 if st.button("🔄 Refresh Data"):
     st.rerun()
 
+# Date Range Filter
 col1, col2 = st.columns([1, 2])
 filter_mode = col1.radio("Mode", ["Current Month", "Custom Range"], horizontal=True)
 today = datetime.now().date()
@@ -84,6 +84,7 @@ end_date = today if filter_mode == "Current Month" else col2.date_input("End", t
 
 raw_df = fetch_sheet_records()
 
+# Guarded Logic: Only proceed if data exists
 if not raw_df.empty and 'Timestamp' in raw_df.columns:
     raw_df["ParsedDate"] = pd.to_datetime(raw_df["Timestamp"], format='mixed', errors='coerce').dt.date
     filtered_df = raw_df[(raw_df["ParsedDate"] >= start_date) & (raw_df["ParsedDate"] <= end_date)]
@@ -96,8 +97,8 @@ if not raw_df.empty and 'Timestamp' in raw_df.columns:
         summary["MissedDays"] = max(0, days_range - summary["DaysRead"])
         summary["Consistency %"] = ((summary["DaysRead"] / days_range) * 100).round(0).astype(int)
         
-        # Chart
         st.markdown("### Reading Progress Tracking <span class='vn-blue'>(Theo Dõi Tiến Độ)</span>", unsafe_allow_html=True)
+        
         fig = go.Figure()
         pastel = ['#AEC6CF', '#90EE90', '#FDFD96', '#FFB347']
         metrics = [("ChaptersRead", "Chapters", pastel[0]), ("Sessions", "Sessions", pastel[1]), ("DaysRead", "Days", pastel[2]), ("MissedDays", "Missed", pastel[3])]
@@ -108,11 +109,8 @@ if not raw_df.empty and 'Timestamp' in raw_df.columns:
         fig.update_layout(barmode='stack', plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)', font_color="white", showlegend=True, legend=dict(orientation="h", yanchor="top", y=-0.25, xanchor="center", x=0.5), xaxis=dict(showgrid=False), yaxis=dict(showgrid=False))
         st.plotly_chart(fig, use_container_width=True)
         
-        # --- JOURNAL (With Scroll & Omitted Phone) ---
+        # --- JOURNAL (Scrollable & Omitted Phone) ---
         st.markdown("### 📋 Shared Reflection Journal", unsafe_allow_html=True)
-        
-        # Display DataFrame with fixed height (400px) for scrolling
-        # Only selecting required columns to omit Phone
         display_cols = ['Timestamp', 'Name', 'BibleReference', 'ChaptersRead', 'GodSpoke', 'GodObey']
         st.dataframe(filtered_df.sort_values(by="Timestamp", ascending=False)[display_cols], use_container_width=True, height=400)
     else:
