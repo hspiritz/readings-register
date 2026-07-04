@@ -12,7 +12,7 @@ st.markdown("""
     <style>
         .stApp { background-color: #1e120b; color: #ffffff; }
         [data-testid="stSidebar"] { background-color: #2c1d16; }
-        h1, h2, h3 { color: #00F0FF !important; margin-bottom: 0px !important; }
+        h1, h2, h3 { color: #00F0FF !important; }
     </style>
 """, unsafe_allow_html=True)
 
@@ -32,17 +32,17 @@ def save_data():
         st.cache_data.clear()
         st.session_state.status = "success"
     except Exception as e:
-        st.error(f"Error: {e}")
+        st.error(f"Save Error: {e}")
 
 # --- SIDEBAR ---
 st.sidebar.title("Entry Form")
-st.sidebar.selectbox("User (Người Dùng)", options=USERS, key="u_sel")
+st.sidebar.selectbox("User", options=USERS, key="u_sel")
 with st.sidebar.form(key="reading_form", clear_on_submit=True):
-    st.text_input("Bible Reference (Tham Chiếu)", key="ref_in")
-    st.number_input("Total Chapters (Tổng Chương)", min_value=0, step=1, key="chap_in")
-    st.text_area("What God spoke (Điều Chúa phán)", key="spoke_in")
-    st.text_area("What to obey (Điều cần vâng lời)", key="obey_in")
-    st.form_submit_button(label="Submit (Gửi)", on_click=save_data)
+    st.text_input("Bible Ref", key="ref_in")
+    st.number_input("Chapters", min_value=0, step=1, key="chap_in")
+    st.text_area("What God spoke", key="spoke_in")
+    st.text_area("To obey", key="obey_in")
+    st.form_submit_button(label="Submit", on_click=save_data)
 
 # --- MAIN PAGE ---
 st.title("Readings Register")
@@ -65,29 +65,27 @@ def fetch_data():
 df = fetch_data()
 
 if not df.empty and 'Timestamp' in df.columns:
-    df["ParsedDate"] = pd.to_datetime(df["Timestamp"], format='mixed', errors='coerce').dt.date
-    
-    st.subheader("Reflection Journal")
-    st.dataframe(df.sort_values(by="Timestamp", ascending=False), use_container_width=True)
+    # 1. STATIC TABLE (Stable)
+    st.subheader("Recent Reflection Journal")
+    # Using .tail(10) keeps the table height fixed and prevents layout thrashing
+    st.table(df.sort_values(by="Timestamp", ascending=False).tail(10))
 
-    # Progress Tracking
+    # 2. PROGRESS TRACKING
     st.subheader("Progress Tracking")
     summary = df.groupby("User").agg({"ChaptersRead": "sum", "Timestamp": "count"}).rename(columns={"Timestamp": "Sessions"}).reset_index()
-    summary["DaysRead"] = df.groupby("User")["ParsedDate"].nunique().values
-    summary["MissedDays"] = max(0, 30 - summary["DaysRead"])
-    summary["Consistency"] = ((summary["DaysRead"] / 30) * 100).round(0).astype(int).astype(str) + "%"
+    summary["DaysRead"] = df.groupby("User")["Timestamp"].count() # simplified count for stability
     
-    # Chart
     fig = go.Figure()
     fig.add_trace(go.Bar(x=summary["ChaptersRead"], y=summary["User"], name="Chapters", orientation='h', marker_color='#AEC6CF'))
     fig.add_trace(go.Bar(x=summary["Sessions"], y=summary["User"], name="Sessions", orientation='h', marker_color='#90EE90'))
-    fig.add_trace(go.Bar(x=summary["DaysRead"], y=summary["User"], name="Days", orientation='h', marker_color='#FDFD96'))
-    fig.add_trace(go.Bar(x=summary["MissedDays"], y=summary["User"], name="Missed", orientation='h', marker_color='#FFB347'))
-    fig.update_layout(barmode='stack', plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)', font_color="white", margin=dict(t=10))
-    st.plotly_chart(fig, use_container_width=True)
     
-    # Consistency display (Using dataframe instead of table)
-    st.subheader("Consistency %")
-    st.dataframe(summary.set_index("User")[["Consistency"]].transpose(), use_container_width=True)
+    fig.update_layout(
+        barmode='stack', 
+        plot_bgcolor='rgba(0,0,0,0)', 
+        paper_bgcolor='rgba(0,0,0,0)', 
+        font_color="white",
+        margin=dict(t=10, b=0, l=0, r=0)
+    )
+    st.plotly_chart(fig, use_container_width=True)
 else:
     st.write("No data found.")
