@@ -11,10 +11,7 @@ st.set_page_config(page_title="Readings Register", layout="wide")
 st.markdown("""
     <style>
         .stApp { background-color: #1e120b; color: #ffffff; }
-        [data-testid="stSidebar"] { background-color: #2c1d16; }
         h1, h2, h3 { color: #00F0FF !important; }
-        .vn-blue { color: #00F0FF !important; }
-        .consistency-text { font-size: 24px; color: #00F0FF; font-weight: bold; }
     </style>
 """, unsafe_allow_html=True)
 
@@ -69,35 +66,28 @@ df = fetch_data()
 if not df.empty and 'Timestamp' in df.columns:
     df["ParsedDate"] = pd.to_datetime(df["Timestamp"], format='mixed', errors='coerce').dt.date
     
-    # 1. JOURNAL
-    with st.container():
-        st.subheader("Reflection Journal (Nhật Ký)")
-        # Omit 'Phone' and 'ParsedDate' by selecting columns explicitly
-        display_cols = ['Timestamp', 'User', 'BibleReference', 'ChaptersRead', 'GodSpoke', 'GodObey']
-        st.dataframe(df.sort_values(by="Timestamp", ascending=False)[display_cols].tail(10), use_container_width=True)
+    # 1. JOURNAL (Static, no resizing)
+    st.subheader("Reflection Journal (Nhật Ký)")
+    st.table(df.sort_values(by="Timestamp", ascending=False).tail(10)[['Timestamp', 'User', 'BibleReference', 'ChaptersRead', 'GodSpoke', 'GodObey']])
 
-    # 2. PROGRESS TRACKING
-    with st.container():
-        st.subheader("Progress Tracking (Tiến Độ)")
-        summary = df.groupby("User").agg({"ChaptersRead": "sum", "Timestamp": "count"}).rename(columns={"Timestamp": "Sessions"}).reset_index()
-        summary["DaysRead"] = df.groupby("User")["ParsedDate"].nunique().values
-        summary["MissedDays"] = max(0, 30 - summary["DaysRead"])
-        
-        fig = go.Figure()
-        fig.add_trace(go.Bar(x=summary["ChaptersRead"], y=summary["User"], name="Chapters", orientation='h', marker_color='#AEC6CF', text=summary["ChaptersRead"], textposition='inside'))
-        fig.add_trace(go.Bar(x=summary["Sessions"], y=summary["User"], name="Sessions", orientation='h', marker_color='#90EE90', text=summary["Sessions"], textposition='inside'))
-        fig.add_trace(go.Bar(x=summary["DaysRead"], y=summary["User"], name="Days", orientation='h', marker_color='#FDFD96', text=summary["DaysRead"], textposition='inside'))
-        fig.add_trace(go.Bar(x=summary["MissedDays"], y=summary["User"], name="Missed", orientation='h', marker_color='#FFB347', text=summary["MissedDays"], textposition='inside'))
-        
-        fig.update_layout(barmode='stack', plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)', font_color="white", margin=dict(t=10, b=0, l=0, r=0))
-        st.plotly_chart(fig, use_container_width=True)
-
-    # 3. CONSISTENCY (Using static HTML for styling)
-    with st.container():
-        st.subheader("Consistency % (Tỷ Lệ)")
-        cons_val = ((summary["DaysRead"] / 30) * 100).round(0).astype(int)
-        cols = st.columns(len(summary))
-        for i, user in enumerate(summary["User"]):
-            cols[i].markdown(f"**{user}**<br><p class='consistency-text'>{cons_val[i]}%</p>", unsafe_allow_html=True)
+    # 2. PROGRESS TRACKING (Chart)
+    st.subheader("Progress Tracking (Tiến Độ)")
+    summary = df.groupby("User").agg({"ChaptersRead": "sum", "Timestamp": "count"}).rename(columns={"Timestamp": "Sessions"}).reset_index()
+    summary["DaysRead"] = df.groupby("User")["ParsedDate"].nunique().values
+    summary["MissedDays"] = max(0, 30 - summary["DaysRead"])
+    
+    fig = go.Figure()
+    fig.add_trace(go.Bar(x=summary["ChaptersRead"], y=summary["User"], name="Chapters", orientation='h', marker_color='#AEC6CF'))
+    fig.add_trace(go.Bar(x=summary["Sessions"], y=summary["User"], name="Sessions", orientation='h', marker_color='#90EE90'))
+    fig.add_trace(go.Bar(x=summary["DaysRead"], y=summary["User"], name="Days", orientation='h', marker_color='#FDFD96'))
+    fig.add_trace(go.Bar(x=summary["MissedDays"], y=summary["User"], name="Missed", orientation='h', marker_color='#FFB347'))
+    fig.update_layout(barmode='stack', plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)', font_color="white", margin=dict(t=10, b=0, l=0, r=0))
+    st.plotly_chart(fig, use_container_width=True)
+    
+    # 3. CONSISTENCY (Simple static table)
+    st.subheader("Consistency % (Tỷ Lệ)")
+    summary["Consistency"] = ((summary["DaysRead"] / 30) * 100).round(0).astype(int).astype(str) + "%"
+    st.table(summary.set_index("User")[["Consistency"]])
+    
 else:
     st.write("No data found.")
