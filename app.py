@@ -7,21 +7,11 @@ from datetime import datetime, timedelta
 # --- PAGE CONFIG ---
 st.set_page_config(page_title="Readings Register", layout="wide")
 
-# --- CSS STYLING ---
-st.markdown("""
-    <style>
-        .stApp { background-color: #1e120b; color: #ffffff; }
-        [data-testid="stSidebar"] { background-color: #2c1d16; }
-        h1, h2, h3 { color: #00F0FF !important; }
-        .vn-blue { color: #00F0FF !important; }
-    </style>
-""", unsafe_allow_html=True)
-
 # --- CONFIG ---
 SHEET_URL = "https://docs.google.com/spreadsheets/d/1iPxF9ftWROX-_BbBBGKC3rkgRn5QcCIrvcbB3jVoH1g/edit?usp=sharing"
 USERS = ["Katelyn", "Thoa", "Ruth", "Sarah", "Tham", "Tina", "Hannah", "hs", "Others"]
 
-# --- CALLBACK FUNCTION ---
+# --- CALLBACK ---
 def save_data():
     try:
         gc = gspread.service_account_from_dict(st.secrets["gcp_service_account"])
@@ -34,87 +24,46 @@ def save_data():
         st.cache_data.clear()
         st.session_state.status = "success"
     except Exception as e:
-        st.session_state.status = f"error: {e}"
+        st.error(f"Error: {e}")
 
 # --- SIDEBAR ---
 st.sidebar.title("Entry Form")
-st.sidebar.selectbox("User (Người Dùng)", options=USERS, key="u_sel")
+st.sidebar.selectbox("User", options=USERS, key="u_sel")
 with st.sidebar.form(key="reading_form", clear_on_submit=True):
-    st.text_input("Bible Reference (Tham Chiếu)", key="ref_in")
-    st.number_input("Total Chapters (Tổng Chương)", min_value=0, step=1, key="chap_in")
-    st.text_area("What God spoke (Điều Chúa phán)", key="spoke_in")
-    st.text_area("What to obey (Điều cần vâng lời)", key="obey_in")
-    st.form_submit_button(label="Submit (Gửi)", on_click=save_data)
-
-if "status" in st.session_state and st.session_state.status == "success":
-    st.sidebar.success("Entry Saved!")
-    st.session_state.status = None
+    st.text_input("Bible Ref", key="ref_in")
+    st.number_input("Chapters", min_value=0, step=1, key="chap_in")
+    st.text_area("What God spoke", key="spoke_in")
+    st.text_area("To obey", key="obey_in")
+    st.form_submit_button(label="Submit", on_click=save_data)
 
 # --- MAIN PAGE ---
 st.title("Readings Register")
 
-if st.button("🔄 Refresh Data"):
+if st.button("Refresh Page"):
     st.cache_data.clear()
     st.rerun()
 
-col1, col2 = st.columns([1, 2])
-start_date = col1.date_input("Start Date", datetime.now().replace(day=1))
-end_date = col2.date_input("End Date", datetime.now())
-
 @st.cache_data(ttl=60)
-def fetch_sheet_records():
+def fetch_data():
     try:
         gc = gspread.service_account_from_dict(st.secrets["gcp_service_account"])
         sh = gc.open_by_url(SHEET_URL)
-        ws = sh.worksheet("readings-register") 
-        df = pd.DataFrame(ws.get_all_records())
-        if 'Name' in df.columns: df = df.rename(columns={'Name': 'User'})
+        df = pd.DataFrame(sh.worksheet("readings-register").get_all_records())
         return df
     except:
         return pd.DataFrame()
 
-df = fetch_sheet_records()
+df = fetch_data()
 
-if len(df) > 0 and 'Timestamp' in df.columns:
-    df["ParsedDate"] = pd.to_datetime(df["Timestamp"], format='mixed', errors='coerce').dt.date
-    filtered_df = df[(df["ParsedDate"] >= start_date) & (df["ParsedDate"] <= end_date)].copy()
-    
-    st.markdown("### 📋 Shared Reflection Journal", unsafe_allow_html=True)
-    if len(filtered_df) > 0:
-        display_map = {'Timestamp':'Time', 'User':'User', 'BibleReference':'Ref', 'ChaptersRead':'Chaps', 'GodSpoke':'Spoke', 'GodObey':'Obey'}
-        st.dataframe(filtered_df.rename(columns=display_map).sort_values(by="Time", ascending=False), use_container_width=True, height=400)
+if not df.empty:
+    st.subheader("Reflection Journal")
+    st.dataframe(df.tail(10), use_container_width=True)
 
-        # STAGE 1: Split Charts
-        summary = filtered_df.groupby("User").agg({"ChaptersRead": "sum", "Timestamp": "count"}).rename(columns={"Timestamp": "Sessions"}).reset_index()
-        summary["DaysRead"] = filtered_df.groupby("User")["ParsedDate"].nunique().values
-        days_range = max(1, (end_date - start_date).days + 1)
-        summary["MissedDays"] = max(0, days_range - summary["DaysRead"])
-        
-        c1, c2 = st.columns(2)
-        
-        # Chart A
-        with c1:
-            st.markdown("### 📊 Metrics (Work)", unsafe_allow_html=True)
-            fig1 = go.Figure()
-            fig1.add_trace(go.Bar(x=summary["ChaptersRead"], y=summary["User"], name="Chapters", orientation='h', marker_color='#AEC6CF'))
-            fig1.add_trace(go.Bar(x=summary["Sessions"], y=summary["User"], name="Sessions", orientation='h', marker_color='#90EE90'))
-            fig1.update_layout(barmode='stack', plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)', font_color="white", showlegend=True)
-            st.plotly_chart(fig1, use_container_width=True)
-
-        # Chart B
-        with c2:
-            st.markdown("### 📅 Metrics (Time)", unsafe_allow_html=True)
-            fig2 = go.Figure()
-            fig2.add_trace(go.Bar(x=summary["DaysRead"], y=summary["User"], name="Days Read", orientation='h', marker_color='#FDFD96'))
-            fig2.add_trace(go.Bar(x=summary["MissedDays"], y=summary["User"], name="Missed Days", orientation='h', marker_color='#FFB347'))
-            fig2.update_layout(barmode='stack', plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)', font_color="white", showlegend=True)
-            st.plotly_chart(fig2, use_container_width=True)
-
-        # STAGE 2: Consistency Table
-        st.markdown("### 🎯 Consistency %", unsafe_allow_html=True)
-        summary["Consistency %"] = ((summary["DaysRead"] / days_range) * 100).round(0).astype(int)
-        st.table(summary.set_index("User")[["Consistency %"]].transpose().applymap(lambda x: f"{x}%"))
-    else:
-        st.info("No entries found.")
+    st.subheader("Progress Tracking")
+    # Simplify chart: One single chart, no columns, no complex loops
+    summary = df.groupby("Name").agg({"ChaptersRead": "sum"}).reset_index()
+    fig = go.Figure(data=[go.Bar(x=summary["ChaptersRead"], y=summary["Name"], orientation='h')])
+    fig.update_layout(title="Total Chapters Read")
+    st.plotly_chart(fig, use_container_width=True)
 else:
-    st.info("No data available.")
+    st.write("No data found.")
