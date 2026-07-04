@@ -84,7 +84,7 @@ if len(df) > 0 and 'Timestamp' in df.columns:
         display_map = {'Timestamp':'Time', 'User':'User', 'BibleReference':'Ref', 'ChaptersRead':'Chaps', 'GodSpoke':'Spoke', 'GodObey':'Obey'}
         st.dataframe(filtered_df.rename(columns=display_map).sort_values(by="Time", ascending=False), use_container_width=True, height=400)
 
-        # 1. CHART (Only first 4 metrics)
+        # 1. CHART (Explicitly defined traces - no loops to cause ambiguity)
         st.markdown("### 📊 Reading Progress Tracking", unsafe_allow_html=True)
         summary = filtered_df.groupby("User").agg({"ChaptersRead": "sum", "Timestamp": "count"}).rename(columns={"Timestamp": "Sessions"}).reset_index()
         summary["DaysRead"] = filtered_df.groupby("User")["ParsedDate"].nunique().values
@@ -92,23 +92,26 @@ if len(df) > 0 and 'Timestamp' in df.columns:
         summary["MissedDays"] = max(0, days_range - summary["DaysRead"])
         
         fig = go.Figure()
-        colors = ['#AEC6CF', '#90EE90', '#FDFD96', '#FFB347']
-        metrics = [("ChaptersRead", "Chapters", colors[0]), ("Sessions", "Sessions", colors[1]), ("DaysRead", "Days", colors[2]), ("MissedDays", "Missed", colors[3])]
+        # Force numeric values to avoid "Ambiguous Series" error
+        c_read = pd.to_numeric(summary["ChaptersRead"], errors='coerce').fillna(0)
+        c_sess = pd.to_numeric(summary["Sessions"], errors='coerce').fillna(0)
+        c_days = pd.to_numeric(summary["DaysRead"], errors='coerce').fillna(0)
+        c_miss = pd.to_numeric(summary["MissedDays"], errors='coerce').fillna(0)
         
-        for col, label, color in metrics:
-            val = pd.to_numeric(summary[col], errors='coerce').fillna(0)
-            fig.add_trace(go.Bar(x=val, y=summary['User'], name=label, orientation='h', marker_color=color))
+        fig.add_trace(go.Bar(x=c_read, y=summary["User"], name="Chapters", orientation='h', marker_color='#AEC6CF'))
+        fig.add_trace(go.Bar(x=c_sess, y=summary["User"], name="Sessions", orientation='h', marker_color='#90EE90'))
+        fig.add_trace(go.Bar(x=c_days, y=summary["User"], name="Days", orientation='h', marker_color='#FDFD96'))
+        fig.add_trace(go.Bar(x=c_miss, y=summary["User"], name="Missed", orientation='h', marker_color='#FFB347'))
         
         fig.update_layout(barmode='stack', plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)', font_color="white")
         st.plotly_chart(fig, use_container_width=True)
 
-        # 2. CONSISTENCY TABLE (The 5th Metric, separate block)
+        # 2. SEPARATE TABLE FOR CONSISTENCY (The 5th Metric)
         st.markdown("### 🎯 Consistency %", unsafe_allow_html=True)
         summary["Consistency %"] = ((summary["DaysRead"] / days_range) * 100).round(0).astype(int)
         consistency_df = summary.set_index("User")[["Consistency %"]].transpose()
         st.table(consistency_df.applymap(lambda x: f"{x}%"))
-        
     else:
-        st.info("No entries found.")
+        st.info("No entries found in this range.")
 else:
     st.info("No data available.")
