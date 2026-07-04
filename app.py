@@ -64,38 +64,40 @@ def fetch_data():
 
 df = fetch_data()
 
-if not df.empty and 'Timestamp' in df.columns:
+if len(df) > 0 and 'Timestamp' in df.columns:
     df["ParsedDate"] = pd.to_datetime(df["Timestamp"], format='mixed', errors='coerce').dt.date
     
-    # --- 1. JOURNAL ---
-    st.subheader("Reflection Journal")
-    st.table(df.sort_values(by="Timestamp", ascending=False).tail(10))
+    # 1. JOURNAL
+    with st.container():
+        st.subheader("Reflection Journal")
+        st.dataframe(df.sort_values(by="Timestamp", ascending=False).tail(10), use_container_width=True)
 
-    # --- 2. PROGRESS TRACKING ---
-    st.subheader("Progress Tracking")
-    summary = df.groupby("User").agg({"ChaptersRead": "sum", "Timestamp": "count"}).rename(columns={"Timestamp": "Sessions"}).reset_index()
-    summary["DaysRead"] = df.groupby("User")["ParsedDate"].nunique().values
-    summary["MissedDays"] = max(0, 30 - summary["DaysRead"])
-    summary["Consistency"] = ((summary["DaysRead"] / 30) * 100).round(0).astype(int).astype(str) + "%"
-    
-    # Build Chart
-    fig = go.Figure()
-    fig.add_trace(go.Bar(x=summary["ChaptersRead"], y=summary["User"], name="Chapters", orientation='h', marker_color='#AEC6CF'))
-    fig.add_trace(go.Bar(x=summary["Sessions"], y=summary["User"], name="Sessions", orientation='h', marker_color='#90EE90'))
-    fig.add_trace(go.Bar(x=summary["DaysRead"], y=summary["User"], name="Days Read", orientation='h', marker_color='#FDFD96'))
-    fig.add_trace(go.Bar(x=summary["MissedDays"], y=summary["User"], name="Missed", orientation='h', marker_color='#FFB347'))
-    
-    fig.update_layout(
-        barmode='stack', 
-        plot_bgcolor='rgba(0,0,0,0)', 
-        paper_bgcolor='rgba(0,0,0,0)', 
-        font_color="white",
-        margin=dict(t=10, b=0, l=0, r=0)
-    )
-    st.plotly_chart(fig, use_container_width=True)
-    
-    # --- 3. CONSISTENCY TABLE ---
-    st.subheader("Consistency %")
-    st.table(summary.set_index("User")[["Consistency"]].transpose())
+    # 2. PROGRESS TRACKING (Logic isolated here)
+    with st.container():
+        st.subheader("Progress Tracking")
+        
+        # Calculate summary safely
+        summary = df.groupby("User").agg({"ChaptersRead": "sum", "Timestamp": "count"}).rename(columns={"Timestamp": "Sessions"}).reset_index()
+        summary["DaysRead"] = df.groupby("User")["ParsedDate"].nunique().values
+        summary["MissedDays"] = 30 - summary["DaysRead"]
+        
+        # CHART
+        fig = go.Figure()
+        fig.add_trace(go.Bar(x=summary["ChaptersRead"], y=summary["User"], name="Chapters", orientation='h', marker_color='#AEC6CF'))
+        fig.add_trace(go.Bar(x=summary["Sessions"], y=summary["User"], name="Sessions", orientation='h', marker_color='#90EE90'))
+        fig.add_trace(go.Bar(x=summary["DaysRead"], y=summary["User"], name="Days", orientation='h', marker_color='#FDFD96'))
+        fig.add_trace(go.Bar(x=summary["MissedDays"], y=summary["User"], name="Missed", orientation='h', marker_color='#FFB347'))
+        
+        fig.update_layout(barmode='stack', plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)', font_color="white", margin=dict(t=10, b=0, l=0, r=0))
+        st.plotly_chart(fig, use_container_width=True)
+
+    # 3. CONSISTENCY (Logic isolated here)
+    with st.container():
+        st.subheader("Consistency %")
+        # Ensure pure numeric calculation
+        consistency_vals = ((summary["DaysRead"] / 30) * 100).round(0).astype(int)
+        consistency_df = pd.DataFrame([consistency_vals.values], columns=summary["User"], index=["%"])
+        st.dataframe(consistency_df, use_container_width=True)
+        
 else:
     st.write("No data found.")
