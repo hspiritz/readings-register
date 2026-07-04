@@ -12,7 +12,8 @@ st.markdown("""
     <style>
         .stApp { background-color: #1e120b; color: #ffffff; }
         [data-testid="stSidebar"] { background-color: #2c1d16; }
-        h1, h2, h3 { color: #00F0FF !important; }
+        h1, h2, h3 { color: #00F0FF !important; margin-bottom: 0px !important; }
+        .vn-blue { color: #00F0FF !important; }
     </style>
 """, unsafe_allow_html=True)
 
@@ -73,24 +74,28 @@ if not df.empty and 'Timestamp' in df.columns:
     df["ParsedDate"] = pd.to_datetime(df["Timestamp"], format='mixed', errors='coerce').dt.date
     
     st.subheader("Reflection Journal")
-    display_cols = ['Timestamp', 'User', 'BibleReference', 'ChaptersRead', 'GodSpoke', 'GodObey']
-    st.dataframe(df.sort_values(by="Timestamp", ascending=False)[display_cols], use_container_width=True)
+    st.dataframe(df.sort_values(by="Timestamp", ascending=False), use_container_width=True)
 
-    st.subheader("Progress Tracking")
+    # COMPACT CHART SECTION
+    st.markdown("### Progress Tracking")
     summary = df.groupby("User").agg({"ChaptersRead": "sum", "Timestamp": "count"}).rename(columns={"Timestamp": "Sessions"}).reset_index()
-    # Add new calculations
     summary["DaysRead"] = df.groupby("User")["ParsedDate"].nunique().values
-    summary["MissedDays"] = 30 - summary["DaysRead"] # Assuming 30 days for now
+    days_range = 30 # Assuming 30 days
+    summary["MissedDays"] = max(0, days_range - summary["DaysRead"])
+    summary["Consistency %"] = ((summary["DaysRead"] / days_range) * 100).round(0).astype(int)
     
     fig = go.Figure()
-    
-    # 4 Traces
     fig.add_trace(go.Bar(x=summary["ChaptersRead"], y=summary["User"], name="Chapters", orientation='h', marker_color='#AEC6CF', text=summary["ChaptersRead"], textposition='inside'))
     fig.add_trace(go.Bar(x=summary["Sessions"], y=summary["User"], name="Sessions", orientation='h', marker_color='#90EE90', text=summary["Sessions"], textposition='inside'))
     fig.add_trace(go.Bar(x=summary["DaysRead"], y=summary["User"], name="Days Read", orientation='h', marker_color='#FDFD96', text=summary["DaysRead"], textposition='inside'))
-    fig.add_trace(go.Bar(x=summary["MissedDays"], y=summary["User"], name="Missed Days", orientation='h', marker_color='#FFB347', text=summary["MissedDays"], textposition='inside'))
+    fig.add_trace(go.Bar(x=summary["MissedDays"], y=summary["User"], name="Missed", orientation='h', marker_color='#FFB347', text=summary["MissedDays"], textposition='inside'))
     
-    fig.update_layout(barmode='stack', plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)', font_color="white")
+    fig.update_layout(barmode='stack', plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)', font_color="white", margin=dict(t=10, b=0, l=0, r=0))
     st.plotly_chart(fig, use_container_width=True)
+    
+    # CONSISTENCY TABLE (The 5th metric)
+    st.markdown("### Consistency %")
+    st.table(summary.set_index("User")[["Consistency %"]].transpose().applymap(lambda x: f"{x}%"))
+    
 else:
     st.write("No data found.")
