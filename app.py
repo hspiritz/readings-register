@@ -11,7 +11,7 @@ st.set_page_config(page_title="Readings Register", layout="wide")
 SHEET_URL = "https://docs.google.com/spreadsheets/d/1iPxF9ftWROX-_BbBBGKC3rkgRn5QcCIrvcbB3jVoH1g/edit?usp=sharing"
 USERS = ["Katelyn", "Thoa", "Ruth", "Sarah", "Tham", "Tina", "Hannah", "hs", "Others"]
 
-# --- CALLBACK FUNCTION (Prevents Loops) ---
+# --- CALLBACK FUNCTION ---
 def save_data():
     try:
         gc = gspread.service_account_from_dict(st.secrets["gcp_service_account"])
@@ -62,17 +62,36 @@ df = fetch_data()
 
 if not df.empty and 'Timestamp' in df.columns:
     st.subheader("Reflection Journal")
-    # Clean display of columns
     display_cols = ['Timestamp', 'User', 'BibleReference', 'ChaptersRead', 'GodSpoke', 'GodObey']
     st.dataframe(df.sort_values(by="Timestamp", ascending=False)[display_cols], use_container_width=True)
 
     st.subheader("Progress Tracking")
     summary = df.groupby("User").agg({"ChaptersRead": "sum", "Timestamp": "count"}).rename(columns={"Timestamp": "Sessions"}).reset_index()
     
-    # 2-Metric Chart (Known Stable)
+    # 2-Metric Chart with Labels
     fig = go.Figure()
-    fig.add_trace(go.Bar(x=summary["ChaptersRead"], y=summary["User"], name="Chapters", orientation='h', marker_color='#AEC6CF'))
-    fig.add_trace(go.Bar(x=summary["Sessions"], y=summary["User"], name="Sessions", orientation='h', marker_color='#90EE90'))
+    
+    # Trace 1: Chapters
+    fig.add_trace(go.Bar(
+        x=summary["ChaptersRead"], 
+        y=summary["User"], 
+        name="Chapters", 
+        orientation='h', 
+        marker_color='#AEC6CF',
+        text=summary["ChaptersRead"],  # Labels added here
+        textposition='inside'          # Label position
+    ))
+    
+    # Trace 2: Sessions
+    fig.add_trace(go.Bar(
+        x=summary["Sessions"], 
+        y=summary["User"], 
+        name="Sessions", 
+        orientation='h', 
+        marker_color='#90EE90',
+        text=summary["Sessions"],      # Labels added here
+        textposition='inside'          # Label position
+    ))
     
     fig.update_layout(
         barmode='stack', 
