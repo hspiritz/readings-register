@@ -11,7 +11,7 @@ st.set_page_config(page_title="Readings Register", layout="wide")
 SHEET_URL = "https://docs.google.com/spreadsheets/d/1iPxF9ftWROX-_BbBBGKC3rkgRn5QcCIrvcbB3jVoH1g/edit?usp=sharing"
 USERS = ["Katelyn", "Thoa", "Ruth", "Sarah", "Tham", "Tina", "Hannah", "hs", "Others"]
 
-# --- CALLBACK ---
+# --- CALLBACK FUNCTION (Prevents Loops) ---
 def save_data():
     try:
         gc = gspread.service_account_from_dict(st.secrets["gcp_service_account"])
@@ -28,13 +28,17 @@ def save_data():
 
 # --- SIDEBAR ---
 st.sidebar.title("Entry Form")
-st.sidebar.selectbox("User", options=USERS, key="u_sel")
+st.sidebar.selectbox("User (Người Dùng)", options=USERS, key="u_sel")
 with st.sidebar.form(key="reading_form", clear_on_submit=True):
-    st.text_input("Bible Ref", key="ref_in")
-    st.number_input("Chapters", min_value=0, step=1, key="chap_in")
-    st.text_area("What God spoke", key="spoke_in")
-    st.text_area("To obey", key="obey_in")
-    st.form_submit_button(label="Submit", on_click=save_data)
+    st.text_input("Bible Reference (Tham Chiếu)", key="ref_in")
+    st.number_input("Total Chapters (Tổng Chương)", min_value=0, step=1, key="chap_in")
+    st.text_area("What God spoke (Điều Chúa phán)", key="spoke_in")
+    st.text_area("What to obey (Điều cần vâng lời)", key="obey_in")
+    st.form_submit_button(label="Submit (Gửi)", on_click=save_data)
+
+if "status" in st.session_state and st.session_state.status == "success":
+    st.sidebar.success("Entry Saved!")
+    st.session_state.status = None
 
 # --- MAIN PAGE ---
 st.title("Readings Register")
@@ -49,21 +53,33 @@ def fetch_data():
         gc = gspread.service_account_from_dict(st.secrets["gcp_service_account"])
         sh = gc.open_by_url(SHEET_URL)
         df = pd.DataFrame(sh.worksheet("readings-register").get_all_records())
+        if 'Name' in df.columns: df = df.rename(columns={'Name': 'User'})
         return df
     except:
         return pd.DataFrame()
 
 df = fetch_data()
 
-if not df.empty:
+if not df.empty and 'Timestamp' in df.columns:
     st.subheader("Reflection Journal")
-    st.dataframe(df.tail(10), use_container_width=True)
+    # Clean display of columns
+    display_cols = ['Timestamp', 'User', 'BibleReference', 'ChaptersRead', 'GodSpoke', 'GodObey']
+    st.dataframe(df.sort_values(by="Timestamp", ascending=False)[display_cols], use_container_width=True)
 
     st.subheader("Progress Tracking")
-    # Simplify chart: One single chart, no columns, no complex loops
-    summary = df.groupby("Name").agg({"ChaptersRead": "sum"}).reset_index()
-    fig = go.Figure(data=[go.Bar(x=summary["ChaptersRead"], y=summary["Name"], orientation='h')])
-    fig.update_layout(title="Total Chapters Read")
+    summary = df.groupby("User").agg({"ChaptersRead": "sum", "Timestamp": "count"}).rename(columns={"Timestamp": "Sessions"}).reset_index()
+    
+    # 2-Metric Chart (Known Stable)
+    fig = go.Figure()
+    fig.add_trace(go.Bar(x=summary["ChaptersRead"], y=summary["User"], name="Chapters", orientation='h', marker_color='#AEC6CF'))
+    fig.add_trace(go.Bar(x=summary["Sessions"], y=summary["User"], name="Sessions", orientation='h', marker_color='#90EE90'))
+    
+    fig.update_layout(
+        barmode='stack', 
+        plot_bgcolor='rgba(0,0,0,0)', 
+        paper_bgcolor='rgba(0,0,0,0)', 
+        font_color="white"
+    )
     st.plotly_chart(fig, use_container_width=True)
 else:
     st.write("No data found.")
