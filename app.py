@@ -28,6 +28,7 @@ def save_data():
         sh = gc.open_by_url(SHEET_URL)
         ws = sh.worksheet("readings-register")
         now = (datetime.utcnow() + timedelta(hours=8)).strftime("%Y-%m-%d %H:%M:%S")
+        
         row_data = [now, st.session_state.u_sel, st.session_state.ref_in, str(st.session_state.chap_in), st.session_state.spoke_in, st.session_state.obey_in, ""]
         ws.append_row(row_data, value_input_option='USER_ENTERED')
         st.cache_data.clear()
@@ -74,35 +75,36 @@ def fetch_sheet_records():
 
 df = fetch_sheet_records()
 
-if len(df) > 0 and 'Timestamp' in df.columns:
+if not df.empty and 'Timestamp' in df.columns:
     df["ParsedDate"] = pd.to_datetime(df["Timestamp"], format='mixed', errors='coerce').dt.date
     filtered_df = df[(df["ParsedDate"] >= start_date) & (df["ParsedDate"] <= end_date)].copy()
     
     st.markdown("### 📋 Shared Reflection Journal", unsafe_allow_html=True)
-    if len(filtered_df) > 0:
+    if not filtered_df.empty:
+        # Display
         display_map = {'Timestamp':'Time', 'User':'User', 'BibleReference':'Ref', 'ChaptersRead':'Chaps', 'GodSpoke':'Spoke', 'GodObey':'Obey'}
         st.dataframe(filtered_df.rename(columns=display_map).sort_values(by="Time", ascending=False), use_container_width=True, height=400)
 
+        # CHART
         st.markdown("### 📊 Reading Progress Tracking", unsafe_allow_html=True)
-        # Safe Summary Calc
+        # FORCE CLEAN SUMMARY
         summary = filtered_df.groupby("User").agg({"ChaptersRead": "sum", "Timestamp": "count"}).rename(columns={"Timestamp": "Sessions"}).reset_index()
         summary["DaysRead"] = filtered_df.groupby("User")["ParsedDate"].nunique().values
         days_range = max(1, (end_date - start_date).days + 1)
         summary["MissedDays"] = max(0, days_range - summary["DaysRead"])
-        summary["Consistency %"] = ((summary["DaysRead"] / days_range) * 100).round(0).astype(int)
+        summary["Consistency %"] = ((summary["DaysRead"] / days_range) * 100).round(0)
         
+        # EXPLICIT TRACES (Safer than looping)
         fig = go.Figure()
-        colors = ['#AEC6CF', '#90EE90', '#FDFD96', '#FFB347', '#00F0FF'] 
-        metrics = [("ChaptersRead", "Chapters", colors[0]), ("Sessions", "Sessions", colors[1]), ("DaysRead", "Days", colors[2]), ("MissedDays", "Missed", colors[3]), ("Consistency %", "Consistency %", colors[4])]
-        
-        for col, label, color in metrics:
-            # FORCE NUMERIC: This prevents the "Ambiguous Series" error
-            plot_data = pd.to_numeric(summary[col], errors='coerce').fillna(0)
-            fig.add_trace(go.Bar(x=plot_data, y=summary['User'], name=label, orientation='h', marker_color=color, text=plot_data, textposition='inside'))
+        fig.add_trace(go.Bar(x=summary["ChaptersRead"], y=summary["User"], name="Chapters", orientation='h', marker_color='#AEC6CF'))
+        fig.add_trace(go.Bar(x=summary["Sessions"], y=summary["User"], name="Sessions", orientation='h', marker_color='#90EE90'))
+        fig.add_trace(go.Bar(x=summary["DaysRead"], y=summary["User"], name="Days", orientation='h', marker_color='#FDFD96'))
+        fig.add_trace(go.Bar(x=summary["MissedDays"], y=summary["User"], name="Missed", orientation='h', marker_color='#FFB347'))
+        fig.add_trace(go.Bar(x=summary["Consistency %"], y=summary["User"], name="Consistency %", orientation='h', marker_color='#00F0FF'))
         
         fig.update_layout(barmode='stack', plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)', font_color="white")
         st.plotly_chart(fig, use_container_width=True)
     else:
-        st.info("No entries found in this range.")
+        st.info("No entries found.")
 else:
     st.info("No data available.")
