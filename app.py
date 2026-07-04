@@ -12,6 +12,7 @@ st.markdown("""
     <style>
         .stApp { background-color: #1e120b; color: #ffffff; }
         [data-testid="stSidebar"] { background-color: #2c1d16; }
+        h1, h2, h3 { color: #00F0FF !important; }
         .vn-blue { color: #00F0FF !important; }
     </style>
 """, unsafe_allow_html=True)
@@ -30,12 +31,13 @@ def save_data():
         
         row_data = [now, st.session_state.u_sel, st.session_state.ref_in, str(st.session_state.chap_in), st.session_state.spoke_in, st.session_state.obey_in, ""]
         ws.append_row(row_data, value_input_option='USER_ENTERED')
+        st.cache_data.clear() 
         st.session_state.status = "success"
     except Exception as e:
         st.session_state.status = f"error: {e}"
 
 # --- SIDEBAR ---
-st.sidebar.title("Entry Form")
+st.sidebar.markdown("### Entry Form")
 st.sidebar.selectbox("User (Người Dùng)", options=USERS, key="u_sel")
 
 with st.sidebar.form(key="reading_form", clear_on_submit=True):
@@ -81,19 +83,31 @@ if len(df) > 0 and 'Timestamp' in df.columns:
     # 1. SHARED JOURNAL
     st.markdown("### 📋 Shared Reflection Journal (Nhật Ký)", unsafe_allow_html=True)
     if len(filtered_df) > 0:
-        # Renaming columns for display only
-        display_map = {'Timestamp':'Time', 'User':'User (Người dùng)', 'BibleReference':'Reference (Tham chiếu)', 
-                       'ChaptersRead':'Chapters (Chương)', 'GodSpoke':'God Spoke (Chúa phán)', 'GodObey':'To Obey (Cần vâng lời)'}
+        display_map = {'Timestamp':'Time', 'User':'User', 'BibleReference':'Ref (Tham chiếu)', 
+                       'ChaptersRead':'Chapters (Chương)', 'GodSpoke':'Spoke (Chúa phán)', 'GodObey':'Obey (Cần vâng lời)'}
         st.dataframe(filtered_df.rename(columns=display_map).sort_values(by="Time", ascending=False), use_container_width=True, height=400)
 
-        # 2. STACKED PROGRESS CHART
+        # 2. STACKED PROGRESS CHART (All 5 metrics)
         st.markdown("### 📊 Reading Progress Tracking (Tiến độ)", unsafe_allow_html=True)
         summary = filtered_df.groupby("User").agg({"ChaptersRead": "sum", "Timestamp": "count"}).rename(columns={"Timestamp": "Sessions"}).reset_index()
+        summary["DaysRead"] = filtered_df.groupby("User")["ParsedDate"].nunique().values
+        days_range = max(1, (end_date - start_date).days + 1)
+        summary["MissedDays"] = max(0, days_range - summary["DaysRead"])
+        summary["Consistency %"] = ((summary["DaysRead"] / days_range) * 100).round(0).astype(int)
         
         fig = go.Figure()
-        colors = ['#AEC6CF', '#90EE90']
-        fig.add_trace(go.Bar(x=summary["ChaptersRead"], y=summary["User"], name="Chapters", orientation='h', marker_color=colors[0]))
-        fig.add_trace(go.Bar(x=summary["Sessions"], y=summary["User"], name="Sessions", orientation='h', marker_color=colors[1]))
+        # 5 colors for 5 metrics
+        colors = ['#AEC6CF', '#90EE90', '#FDFD96', '#FFB347', '#00F0FF'] 
+        metrics = [
+            ("ChaptersRead", "Chapters", colors[0]), 
+            ("Sessions", "Sessions", colors[1]), 
+            ("DaysRead", "Days", colors[2]), 
+            ("MissedDays", "Missed", colors[3]),
+            ("Consistency %", "Consistency %", colors[4])
+        ]
+        
+        for col, label, color in metrics:
+            fig.add_trace(go.Bar(x=summary[col], y=summary['User'], name=label, orientation='h', marker_color=color, text=summary[col], textposition='inside'))
         
         fig.update_layout(barmode='stack', plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)', font_color="white")
         st.plotly_chart(fig, use_container_width=True)
