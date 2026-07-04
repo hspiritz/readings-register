@@ -13,7 +13,6 @@ st.markdown("""
         .stApp { background-color: #1e120b; color: #ffffff; }
         [data-testid="stSidebar"] { background-color: #2c1d16; }
         h1, h2, h3 { color: #00F0FF !important; margin-bottom: 0px !important; }
-        .vn-blue { color: #00F0FF !important; }
     </style>
 """, unsafe_allow_html=True)
 
@@ -21,14 +20,13 @@ st.markdown("""
 SHEET_URL = "https://docs.google.com/spreadsheets/d/1iPxF9ftWROX-_BbBBGKC3rkgRn5QcCIrvcbB3jVoH1g/edit?usp=sharing"
 USERS = ["Katelyn", "Thoa", "Ruth", "Sarah", "Tham", "Tina", "Hannah", "hs", "Others"]
 
-# --- CALLBACK FUNCTION ---
+# --- CALLBACK ---
 def save_data():
     try:
         gc = gspread.service_account_from_dict(st.secrets["gcp_service_account"])
         sh = gc.open_by_url(SHEET_URL)
         ws = sh.worksheet("readings-register")
         now = (datetime.utcnow() + timedelta(hours=8)).strftime("%Y-%m-%d %H:%M:%S")
-        
         row_data = [now, st.session_state.u_sel, st.session_state.ref_in, str(st.session_state.chap_in), st.session_state.spoke_in, st.session_state.obey_in, ""]
         ws.append_row(row_data, value_input_option='USER_ENTERED')
         st.cache_data.clear()
@@ -45,10 +43,6 @@ with st.sidebar.form(key="reading_form", clear_on_submit=True):
     st.text_area("What God spoke (Điều Chúa phán)", key="spoke_in")
     st.text_area("What to obey (Điều cần vâng lời)", key="obey_in")
     st.form_submit_button(label="Submit (Gửi)", on_click=save_data)
-
-if "status" in st.session_state and st.session_state.status == "success":
-    st.sidebar.success("Entry Saved!")
-    st.session_state.status = None
 
 # --- MAIN PAGE ---
 st.title("Readings Register")
@@ -76,26 +70,24 @@ if not df.empty and 'Timestamp' in df.columns:
     st.subheader("Reflection Journal")
     st.dataframe(df.sort_values(by="Timestamp", ascending=False), use_container_width=True)
 
-    # COMPACT CHART SECTION
-    st.markdown("### Progress Tracking")
+    # Progress Tracking
+    st.subheader("Progress Tracking")
     summary = df.groupby("User").agg({"ChaptersRead": "sum", "Timestamp": "count"}).rename(columns={"Timestamp": "Sessions"}).reset_index()
     summary["DaysRead"] = df.groupby("User")["ParsedDate"].nunique().values
-    days_range = 30 # Assuming 30 days
-    summary["MissedDays"] = max(0, days_range - summary["DaysRead"])
-    summary["Consistency %"] = ((summary["DaysRead"] / days_range) * 100).round(0).astype(int)
+    summary["MissedDays"] = max(0, 30 - summary["DaysRead"])
+    summary["Consistency"] = ((summary["DaysRead"] / 30) * 100).round(0).astype(int).astype(str) + "%"
     
+    # Chart
     fig = go.Figure()
-    fig.add_trace(go.Bar(x=summary["ChaptersRead"], y=summary["User"], name="Chapters", orientation='h', marker_color='#AEC6CF', text=summary["ChaptersRead"], textposition='inside'))
-    fig.add_trace(go.Bar(x=summary["Sessions"], y=summary["User"], name="Sessions", orientation='h', marker_color='#90EE90', text=summary["Sessions"], textposition='inside'))
-    fig.add_trace(go.Bar(x=summary["DaysRead"], y=summary["User"], name="Days Read", orientation='h', marker_color='#FDFD96', text=summary["DaysRead"], textposition='inside'))
-    fig.add_trace(go.Bar(x=summary["MissedDays"], y=summary["User"], name="Missed", orientation='h', marker_color='#FFB347', text=summary["MissedDays"], textposition='inside'))
-    
-    fig.update_layout(barmode='stack', plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)', font_color="white", margin=dict(t=10, b=0, l=0, r=0))
+    fig.add_trace(go.Bar(x=summary["ChaptersRead"], y=summary["User"], name="Chapters", orientation='h', marker_color='#AEC6CF'))
+    fig.add_trace(go.Bar(x=summary["Sessions"], y=summary["User"], name="Sessions", orientation='h', marker_color='#90EE90'))
+    fig.add_trace(go.Bar(x=summary["DaysRead"], y=summary["User"], name="Days", orientation='h', marker_color='#FDFD96'))
+    fig.add_trace(go.Bar(x=summary["MissedDays"], y=summary["User"], name="Missed", orientation='h', marker_color='#FFB347'))
+    fig.update_layout(barmode='stack', plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)', font_color="white", margin=dict(t=10))
     st.plotly_chart(fig, use_container_width=True)
     
-    # CONSISTENCY TABLE (The 5th metric)
-    st.markdown("### Consistency %")
-    st.table(summary.set_index("User")[["Consistency %"]].transpose().applymap(lambda x: f"{x}%"))
-    
+    # Consistency display (Using dataframe instead of table)
+    st.subheader("Consistency %")
+    st.dataframe(summary.set_index("User")[["Consistency"]].transpose(), use_container_width=True)
 else:
     st.write("No data found.")
