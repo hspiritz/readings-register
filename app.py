@@ -28,18 +28,16 @@ def save_data():
         sh = gc.open_by_url(SHEET_URL)
         ws = sh.worksheet("readings-register")
         now = (datetime.utcnow() + timedelta(hours=8)).strftime("%Y-%m-%d %H:%M:%S")
-        
         row_data = [now, st.session_state.u_sel, st.session_state.ref_in, str(st.session_state.chap_in), st.session_state.spoke_in, st.session_state.obey_in, ""]
         ws.append_row(row_data, value_input_option='USER_ENTERED')
-        st.cache_data.clear() 
+        st.cache_data.clear()
         st.session_state.status = "success"
     except Exception as e:
         st.session_state.status = f"error: {e}"
 
 # --- SIDEBAR ---
-st.sidebar.markdown("### Entry Form")
+st.sidebar.title("Entry Form")
 st.sidebar.selectbox("User (Người Dùng)", options=USERS, key="u_sel")
-
 with st.sidebar.form(key="reading_form", clear_on_submit=True):
     st.text_input("Bible Reference (Tham Chiếu)", key="ref_in")
     st.number_input("Total Chapters (Tổng Chương)", min_value=0, step=1, key="chap_in")
@@ -80,15 +78,13 @@ if len(df) > 0 and 'Timestamp' in df.columns:
     df["ParsedDate"] = pd.to_datetime(df["Timestamp"], format='mixed', errors='coerce').dt.date
     filtered_df = df[(df["ParsedDate"] >= start_date) & (df["ParsedDate"] <= end_date)].copy()
     
-    # 1. SHARED JOURNAL
-    st.markdown("### 📋 Shared Reflection Journal (Nhật Ký)", unsafe_allow_html=True)
+    st.markdown("### 📋 Shared Reflection Journal", unsafe_allow_html=True)
     if len(filtered_df) > 0:
-        display_map = {'Timestamp':'Time', 'User':'User', 'BibleReference':'Ref (Tham chiếu)', 
-                       'ChaptersRead':'Chapters (Chương)', 'GodSpoke':'Spoke (Chúa phán)', 'GodObey':'Obey (Cần vâng lời)'}
+        display_map = {'Timestamp':'Time', 'User':'User', 'BibleReference':'Ref', 'ChaptersRead':'Chaps', 'GodSpoke':'Spoke', 'GodObey':'Obey'}
         st.dataframe(filtered_df.rename(columns=display_map).sort_values(by="Time", ascending=False), use_container_width=True, height=400)
 
-        # 2. STACKED PROGRESS CHART (All 5 metrics)
-        st.markdown("### 📊 Reading Progress Tracking (Tiến độ)", unsafe_allow_html=True)
+        st.markdown("### 📊 Reading Progress Tracking", unsafe_allow_html=True)
+        # Safe Summary Calc
         summary = filtered_df.groupby("User").agg({"ChaptersRead": "sum", "Timestamp": "count"}).rename(columns={"Timestamp": "Sessions"}).reset_index()
         summary["DaysRead"] = filtered_df.groupby("User")["ParsedDate"].nunique().values
         days_range = max(1, (end_date - start_date).days + 1)
@@ -96,18 +92,13 @@ if len(df) > 0 and 'Timestamp' in df.columns:
         summary["Consistency %"] = ((summary["DaysRead"] / days_range) * 100).round(0).astype(int)
         
         fig = go.Figure()
-        # 5 colors for 5 metrics
         colors = ['#AEC6CF', '#90EE90', '#FDFD96', '#FFB347', '#00F0FF'] 
-        metrics = [
-            ("ChaptersRead", "Chapters", colors[0]), 
-            ("Sessions", "Sessions", colors[1]), 
-            ("DaysRead", "Days", colors[2]), 
-            ("MissedDays", "Missed", colors[3]),
-            ("Consistency %", "Consistency %", colors[4])
-        ]
+        metrics = [("ChaptersRead", "Chapters", colors[0]), ("Sessions", "Sessions", colors[1]), ("DaysRead", "Days", colors[2]), ("MissedDays", "Missed", colors[3]), ("Consistency %", "Consistency %", colors[4])]
         
         for col, label, color in metrics:
-            fig.add_trace(go.Bar(x=summary[col], y=summary['User'], name=label, orientation='h', marker_color=color, text=summary[col], textposition='inside'))
+            # FORCE NUMERIC: This prevents the "Ambiguous Series" error
+            plot_data = pd.to_numeric(summary[col], errors='coerce').fillna(0)
+            fig.add_trace(go.Bar(x=plot_data, y=summary['User'], name=label, orientation='h', marker_color=color, text=plot_data, textposition='inside'))
         
         fig.update_layout(barmode='stack', plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)', font_color="white")
         st.plotly_chart(fig, use_container_width=True)
