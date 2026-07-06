@@ -13,7 +13,6 @@ st.markdown("""
         .stApp { background-color: #1e120b; color: #ffffff; }
         [data-testid="stSidebar"] { background-color: #2c1d16; }
         h1, h2, h3 { color: #00F0FF !important; }
-        .cons-text { color: #00F0FF; font-weight: bold; font-size: 20px; }
     </style>
 """, unsafe_allow_html=True)
 
@@ -59,31 +58,35 @@ st.title("Readings Register (Sổ Đọc Kinh Thánh)")
 if st.button("Refresh Page (Làm Mới)"):
     st.rerun()
 
-# --- DATA FETCHING (No Cache = No Stale Data) ---
 def fetch_data():
     try:
         gc = gspread.service_account_from_dict(st.secrets["gcp_service_account"])
         sh = gc.open_by_url(SHEET_URL)
         df = pd.DataFrame(sh.worksheet("readings-register").get_all_records())
         if 'Name' in df.columns: df = df.rename(columns={'Name': 'User'})
+        
+        # --- DATA SANITIZATION (The Key Fix) ---
+        # Force numeric, if it fails, turn into 0
+        df['ChaptersRead'] = pd.to_numeric(df['ChaptersRead'], errors='coerce').fillna(0)
+        # Ensure Timestamp is handled for grouping
+        df['Timestamp'] = pd.to_datetime(df['Timestamp'], format='mixed', errors='coerce')
         return df
-    except:
+    except Exception as e:
+        st.error(f"Fetch Error: {e}")
         return pd.DataFrame()
 
 df = fetch_data()
 
-if not df.empty and 'Timestamp' in df.columns:
-    df["ParsedDate"] = pd.to_datetime(df["Timestamp"], format='mixed', errors='coerce').dt.date
-    st.caption(f"Last sync: {datetime.now().strftime('%H:%M:%S')}")
+if not df.empty:
+    df["ParsedDate"] = df['Timestamp'].dt.date
     
-    # 1. JOURNAL (Static, no resizing)
+    # 1. JOURNAL
     with st.container():
         st.subheader("Reflection Journal (Nhật Ký)")
-        # Omit Phone and ParsedDate
         cols_to_show = ['Timestamp', 'User', 'BibleReference', 'ChaptersRead', 'GodSpoke', 'GodObey']
         st.dataframe(df.sort_values(by="Timestamp", ascending=False).head(10)[cols_to_show], use_container_width=True)
 
-    # 2. PROGRESS TRACKING (Chart with Counts)
+    # 2. PROGRESS TRACKING
     with st.container():
         st.subheader("Progress Tracking (Tiến Độ)")
         summary = df.groupby("User").agg({"ChaptersRead": "sum", "Timestamp": "count"}).rename(columns={"Timestamp": "Sessions"}).reset_index()
@@ -93,16 +96,15 @@ if not df.empty and 'Timestamp' in df.columns:
         fig = go.Figure()
         fig.add_trace(go.Bar(x=summary["ChaptersRead"], y=summary["User"], name="Chapters", orientation='h', text=summary["ChaptersRead"], textposition='inside'))
         fig.add_trace(go.Bar(x=summary["Sessions"], y=summary["User"], name="Sessions", orientation='h', text=summary["Sessions"], textposition='inside'))
-        fig.add_trace(go.Bar(x=summary["DaysRead"], y=summary["User"], name="Days Read", orientation='h', text=summary["DaysRead"], textposition='inside'))
+        fig.add_trace(go.Bar(x=summary["DaysRead"], y=summary["User"], name="Days", orientation='h', text=summary["DaysRead"], textposition='inside'))
         fig.add_trace(go.Bar(x=summary["MissedDays"], y=summary["User"], name="Missed", orientation='h', text=summary["MissedDays"], textposition='inside'))
         fig.update_layout(barmode='stack', margin=dict(t=20, b=20, l=0, r=0), font_color="white", paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)')
         st.plotly_chart(fig, use_container_width=True)
     
-    # 3. CONSISTENCY (Static table for stability)
+    # 3. CONSISTENCY
     with st.container():
         st.subheader("Consistency % (Tỷ Lệ)")
         summary["Consistency"] = ((summary["DaysRead"] / 30) * 100).round(0).astype(int).astype(str) + "%"
-        # Style consistency column as requested
         st.table(summary.set_index("User")[["Consistency"]])
         
 else:
