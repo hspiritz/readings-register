@@ -64,7 +64,6 @@ with f_col1:
 with f_col2:
     end_date = st.date_input("End Date", datetime.now())
 with f_col3:
-    # Dynamically read unique names present in the sheet for filtering options
     selected_users = st.multiselect("Filter by User Name", options=USERS, default=[])
 
 # --- DATA PIPELINE ---
@@ -93,17 +92,24 @@ if not df_all.empty:
     if selected_users:
         filtered_df = filtered_df[filtered_df["User"].isin(selected_users)]
 
-    # --- 1. JOURNAL (With locked column widths) ---
+    # --- 1. JOURNAL ---
     st.subheader("Reflection Journal (Nhật Ký)")
-    cols_to_show = ['Timestamp', 'User', 'BibleReference', 'ChaptersRead', 'GodSpoke', 'GodObey']
     
     if not filtered_df.empty:
+        # Sort by raw datetime first (Latest first)
+        display_df = filtered_df.sort_values(by="Timestamp", ascending=False).copy()
+        
+        # Format timestamp safely as requested text format
+        display_df['Timestamp'] = display_df['Timestamp'].dt.strftime('%d/%m/%y : %H:%M')
+        
+        cols_to_show = ['Timestamp', 'User', 'BibleReference', 'ChaptersRead', 'GodSpoke', 'GodObey']
+        
         st.dataframe(
-            filtered_df.sort_values(by="Timestamp", ascending=False)[cols_to_show],
+            display_df[cols_to_show],
             use_container_width=True,
             height=300,
             column_config={
-                "Timestamp": st.column_config.TextColumn("Timestamp", width="medium"),
+                "Timestamp": st.column_config.TextColumn("Timestamp", width="small"),
                 "User": st.column_config.TextColumn("User", width="small"),
                 "BibleReference": st.column_config.TextColumn("Ref", width="small"),
                 "ChaptersRead": st.column_config.NumberColumn("Chaps", width="small"),
@@ -122,7 +128,6 @@ if not df_all.empty:
         days_read = filtered_df.groupby("User")["ParsedDate"].nunique().reset_index(name="DaysRead")
         summary = summary.merge(days_read, on="User")
         
-        # Calculate maximum possible days in the chosen date scope
         days_in_scope = (end_date - start_date).days + 1
         summary["MissedDays"] = (days_in_scope - summary["DaysRead"]).clip(lower=0)
         
