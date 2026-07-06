@@ -2,6 +2,7 @@ import streamlit as st
 import pandas as pd
 import plotly.graph_objects as go
 import gspread
+import calendar
 from datetime import datetime, timedelta
 
 # --- PAGE CONFIG ---
@@ -43,7 +44,7 @@ def save_data():
 st.sidebar.title("Entry Form (Nhập Dữ Liệu)")
 u_sel = st.sidebar.selectbox("User (Người Dùng)", options=USERS, key="u_sel")
 if u_sel == "Others":
-    st.sidebar.text_input("Name (Tên)", key="other_name_in")
+    st.sidebar.text_input("New Name (Tên Mới)", key="other_name_in")
 
 with st.sidebar.form(key="reading_form", clear_on_submit=True):
     st.text_input("Bible Ref (Tham Chiếu)", key="ref_in")
@@ -58,6 +59,7 @@ st.title("Readings Register (Sổ Đọc Kinh Thánh)")
 if st.button("Refresh Page (Làm Mới)"):
     st.rerun()
 
+# --- DATA FETCHING (No Caching = Always Fresh) ---
 def fetch_data():
     try:
         gc = gspread.service_account_from_dict(st.secrets["gcp_service_account"])
@@ -65,47 +67,47 @@ def fetch_data():
         df = pd.DataFrame(sh.worksheet("readings-register").get_all_records())
         if 'Name' in df.columns: df = df.rename(columns={'Name': 'User'})
         
-        # --- DATA SANITIZATION (The Key Fix) ---
-        # Force numeric, if it fails, turn into 0
+        # Data Sanitization
         df['ChaptersRead'] = pd.to_numeric(df['ChaptersRead'], errors='coerce').fillna(0)
-        # Ensure Timestamp is handled for grouping
         df['Timestamp'] = pd.to_datetime(df['Timestamp'], format='mixed', errors='coerce')
+        df['ParsedDate'] = df['Timestamp'].dt.date
         return df
-    except Exception as e:
-        st.error(f"Fetch Error: {e}")
+    except:
         return pd.DataFrame()
 
 df = fetch_data()
 
 if not df.empty:
-    df["ParsedDate"] = df['Timestamp'].dt.date
-    
-    # 1. JOURNAL
-    with st.container():
-        st.subheader("Reflection Journal (Nhật Ký)")
-        cols_to_show = ['Timestamp', 'User', 'BibleReference', 'ChaptersRead', 'GodSpoke', 'GodObey']
-        st.dataframe(df.sort_values(by="Timestamp", ascending=False).head(10)[cols_to_show], use_container_width=True)
+    # --- 1. JOURNAL ---
+    st.subheader("Reflection Journal (Nhật Ký)")
+    # Columns to show (Phone and ParsedDate omitted)
+    cols_to_show = ['Timestamp', 'User', 'BibleReference', 'ChaptersRead', 'GodSpoke', 'GodObey']
+    st.dataframe(df.sort_values(by="Timestamp", ascending=False).head(10)[cols_to_show], use_container_width=True)
 
-    # 2. PROGRESS TRACKING
-    with st.container():
-        st.subheader("Progress Tracking (Tiến Độ)")
-        summary = df.groupby("User").agg({"ChaptersRead": "sum", "Timestamp": "count"}).rename(columns={"Timestamp": "Sessions"}).reset_index()
-        summary["DaysRead"] = df.groupby("User")["ParsedDate"].nunique().values
-        summary["MissedDays"] = max(0, 30 - summary["DaysRead"])
-        
-        fig = go.Figure()
-        fig.add_trace(go.Bar(x=summary["ChaptersRead"], y=summary["User"], name="Chapters", orientation='h', text=summary["ChaptersRead"], textposition='inside'))
-        fig.add_trace(go.Bar(x=summary["Sessions"], y=summary["User"], name="Sessions", orientation='h', text=summary["Sessions"], textposition='inside'))
-        fig.add_trace(go.Bar(x=summary["DaysRead"], y=summary["User"], name="Days", orientation='h', text=summary["DaysRead"], textposition='inside'))
-        fig.add_trace(go.Bar(x=summary["MissedDays"], y=summary["User"], name="Missed", orientation='h', text=summary["MissedDays"], textposition='inside'))
-        fig.update_layout(barmode='stack', margin=dict(t=20, b=20, l=0, r=0), font_color="white", paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)')
-        st.plotly_chart(fig, use_container_width=True)
+    # --- 2. PROGRESS TRACKING ---
+    st.subheader("Progress Tracking (Tiến Độ)")
+    # Calculate days in current month automatically
+    now = datetime.now()
+    days_in_month = calendar.monthrange(now.year, now.month)[1]
     
-    # 3. CONSISTENCY
-    with st.container():
-        st.subheader("Consistency % (Tỷ Lệ)")
-        summary["Consistency"] = ((summary["DaysRead"] / 30) * 100).round(0).astype(int).astype(str) + "%"
-        st.table(summary.set_index("User")[["Consistency"]])
-        
+    summary = df.groupby("User").agg({"ChaptersRead": "sum", "Timestamp": "count"}).rename(columns={"Timestamp": "Sessions"}).reset_index()
+    summary["DaysRead"] = df.groupby("User")["ParsedDate"].nunique().values
+    summary["MissedDays"] = max(0, days_in_month - summary["DaysRead"])
+    
+    # Static Chart Traces (Prevents ambiguity errors)
+    fig = go.Figure()
+    fig.add_trace(go.Bar(x=summary["ChaptersRead"], y=summary["User"], name="Chapters", orientation='h', text=summary["ChaptersRead"].astype(int), textposition='inside'))
+    fig.add_trace(go.Bar(x=summary["Sessions"], y=summary["User"], name="Sessions", orientation='h', text=summary["Sessions"], textposition='inside'))
+    fig.add_trace(go.Bar(x=summary["DaysRead"], y=summary["User"], name="Days Read", orientation='h', text=summary["DaysRead"].astype(int), textposition='inside'))
+    fig.add_trace(go.Bar(x=summary["MissedDays"], y=summary["User"], name="Missed", orientation='h', text=summary["MissedDays"].astype(int), textposition='inside'))
+    
+    fig.update_layout(barmode='stack', margin=dict(t=20, b=20, l=0, r=0), font_color="white", paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)')
+    st.plotly_chart(fig, use_container_width=True)
+    
+    # --- 3. CONSISTENCY ---
+    st.subheader("Consistency % (Tỷ Lệ)")
+    summary["Consistency"] = ((summary["DaysRead"] / days_in_month) * 100).round(0).astype(int).astype(str) + "%"
+    st.dataframe(summary.set_index("User")[["Consistency"]].transpose(), use_container_width=True)
+    
 else:
     st.write("No data found.")
