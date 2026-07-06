@@ -8,12 +8,20 @@ from datetime import datetime, timedelta
 # --- PAGE CONFIG ---
 st.set_page_config(page_title="Readings Register", layout="wide")
 
-# --- CSS STYLING ---
+# --- GLOBAL CSS STYLING ---
 st.markdown("""
     <style>
         .stApp { background-color: #1e120b; color: #ffffff; }
         [data-testid="stSidebar"] { background-color: #2c1d16; }
-        h1, h2, h3 { color: #00F0FF !important; }
+        
+        /* Heading Styles */
+        h1, h2, h3 { margin-bottom: 5px !important; }
+        
+        /* Language Colors */
+        .en-txt { color: #ffffff !important; }
+        .vn-txt { color: #00F0FF !important; font-style: italic; }
+        
+        /* Consistency Component */
         .luminous-green { color: #39FF14 !important; font-size: 1.5rem; font-weight: bold; }
         .user-label { font-weight: bold; color: #ffffff; }
     </style>
@@ -41,7 +49,7 @@ def save_data():
     except Exception as e:
         st.error(f"Save Error: {e}")
 
-# --- SIDEBAR ---
+# --- SIDEBAR (Standard Text Fallback for Sidebar Constraints) ---
 st.sidebar.title("Entry Form (Nhập Dữ Liệu)")
 u_sel = st.sidebar.selectbox("User (Người Dùng)", options=USERS, key="u_sel")
 if u_sel == "Others":
@@ -50,15 +58,15 @@ if u_sel == "Others":
 with st.sidebar.form(key="reading_form", clear_on_submit=True):
     st.text_input("Bible Ref (Tham Chiếu)", key="ref_in")
     st.number_input("Chapters (Chương)", min_value=0, step=1, key="chap_in")
-    st.text_area("What God spoke (Chúa phán)", key="spoke_in")
+    st.text_area("What God spoke (Điều Chúa phán)", key="spoke_in")
     st.text_area("To obey (Cần vâng lời)", key="obey_in")
     st.form_submit_button(label="Submit (Gửi)", on_click=save_data)
 
 # --- MAIN PAGE ---
-st.title("Readings Register (Sổ Đọc Kinh Thánh)")
+st.markdown("<h1><span class='en-txt'>Readings Register</span> <span class='vn-txt' style='font-size:2rem;'>(Sổ Đọc Kinh Thánh)</span></h1>", unsafe_allow_html=True)
 
 # --- GLOBAL DASHBOARD FILTERS ---
-st.markdown("### 🔍 Dashboard Filters")
+st.markdown("<h3 style='color:#00F0FF !important;'>🔍 Dashboard Filters</h3>", unsafe_allow_html=True)
 f_col1, f_col2, f_col3 = st.columns([1, 1, 2])
 
 with f_col1:
@@ -79,7 +87,7 @@ def fetch_data():
         if 'Name' in df.columns: 
             df = df.rename(columns={'Name': 'User'})
         
-        # Parse timestamp and explicitly correct the 12-hour offset to Malaysia Time
+        # Explicit +12 hours adjustment for Malaysian Time Zone
         df['Timestamp'] = pd.to_datetime(df['Timestamp'], errors='coerce') + timedelta(hours=12)
         df["ParsedDate"] = df["Timestamp"].dt.date
         return df
@@ -94,8 +102,8 @@ if not df_all.empty:
     if selected_users:
         filtered_df = filtered_df[filtered_df["User"].isin(selected_users)]
 
-    # --- 1. JOURNAL (Bilingual Headers & Adjusted Widths) ---
-    st.subheader("Reflection Journal (Nhật Ký)")
+    # --- 1. JOURNAL ---
+    st.markdown("<h2><span class='en-txt'>Reflection Journal</span> <span class='vn-txt' style='font-size:1.3rem;'>(Nhật Ký)</span></h2>", unsafe_allow_html=True)
     
     if not filtered_df.empty:
         display_df = filtered_df.sort_values(by="Timestamp", ascending=False).copy()
@@ -119,8 +127,8 @@ if not df_all.empty:
     else:
         st.info("No records found for the selected filter criteria.")
 
-    # --- 2. PROGRESS TRACKING ---
-    st.subheader("Progress Tracking (Tiến Độ)")
+    # --- 2. PROGRESS TRACKING (With HTML-colored Legends) ---
+    st.markdown("<h2><span class='en-txt'>Progress Tracking</span> <span class='vn-txt' style='font-size:1.3rem;'>(Tiến Độ)</span></h2>", unsafe_allow_html=True)
     
     if not filtered_df.empty:
         summary = filtered_df.groupby("User").agg({"ChaptersRead": "sum", "Timestamp": "count"}).rename(columns={"Timestamp": "Sessions"}).reset_index()
@@ -131,18 +139,31 @@ if not df_all.empty:
         summary["MissedDays"] = (days_in_scope - summary["DaysRead"]).clip(lower=0)
         
         fig = go.Figure()
-        fig.add_trace(go.Bar(x=summary["ChaptersRead"], y=summary["User"], name="Chapters", orientation='h', text=summary["ChaptersRead"], textposition='inside'))
-        fig.add_trace(go.Bar(x=summary["Sessions"], y=summary["User"], name="Sessions", orientation='h', text=summary["Sessions"], textposition='inside'))
-        fig.add_trace(go.Bar(x=summary["DaysRead"], y=summary["User"], name="Days Read", orientation='h', text=summary["DaysRead"], textposition='inside'))
-        fig.add_trace(go.Bar(x=summary["MissedDays"], y=summary["User"], name="Missed", orientation='h', text=summary["MissedDays"], textposition='inside'))
+        
+        # Color tags mapped inside trace names for bilingual legend styling
+        fig.add_trace(go.Bar(x=summary["ChaptersRead"], y=summary["User"], 
+                             name="Chapters <span style='color:#00F0FF;'>(Chương)</span>", 
+                             orientation='h', text=summary["ChaptersRead"], textposition='inside'))
+        
+        fig.add_trace(go.Bar(x=summary["Sessions"], y=summary["User"], 
+                             name="Sessions <span style='color:#00F0FF;'>(Phần)</span>", 
+                             orientation='h', text=summary["Sessions"], textposition='inside'))
+        
+        fig.add_trace(go.Bar(x=summary["DaysRead"], y=summary["User"], 
+                             name="Days Read <span style='color:#00F0FF;'>(Ngày Đọc)</span>", 
+                             orientation='h', text=summary["DaysRead"], textposition='inside'))
+        
+        fig.add_trace(go.Bar(x=summary["MissedDays"], y=summary["User"], 
+                             name="Missed <span style='color:#00F0FF;'>(Bỏ Lỡ)</span>", 
+                             orientation='h', text=summary["MissedDays"], textposition='inside'))
+        
         fig.update_layout(barmode='stack', paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)', font_color="white", margin=dict(t=10, b=10))
         st.plotly_chart(fig, use_container_width=True)
         
-        # --- 3. CONSISTENCY (Luminous Green UI Blocks) ---
-        st.subheader("Consistency % (Tỷ Lệ)")
+        # --- 3. CONSISTENCY ---
+        st.markdown("<h2><span class='en-txt'>Consistency %</span> <span class='vn-txt' style='font-size:1.3rem;'>(Tỷ Lệ)</span></h2>", unsafe_allow_html=True)
         summary["Consistency"] = ((summary["DaysRead"] / days_in_scope) * 100).round(0).astype(int)
         
-        # Dynamically build side-by-side metric boxes
         c_cols = st.columns(len(summary))
         for idx, row in summary.iterrows():
             with c_cols[idx]:
