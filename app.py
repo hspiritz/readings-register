@@ -27,9 +27,8 @@ def save_data():
         gc = gspread.service_account_from_dict(st.secrets["gcp_service_account"])
         sh = gc.open_by_url(SHEET_URL)
         ws = sh.worksheet("readings-register")
-        now = (datetime.utcnow() + timedelta(hours=8)).strftime("%Y-%m-%d %H:%M:%S")
+        now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         
-        # Name Logic
         name = st.session_state.u_sel
         if name == "Others":
             name = st.session_state.other_name_in if st.session_state.get("other_name_in") else "Others"
@@ -40,11 +39,11 @@ def save_data():
     except Exception as e:
         st.error(f"Save Error: {e}")
 
-# --- SIDEBAR ---
+# --- SIDEBAR (DATA ENTRY ONLY) ---
 st.sidebar.title("Entry Form (Nhập Dữ Liệu)")
 u_sel = st.sidebar.selectbox("User (Người Dùng)", options=USERS, key="u_sel")
 if u_sel == "Others":
-    st.sidebar.text_input("New Name (Tên Mới)", key="other_name_in")
+    st.sidebar.text_input("Name (Tên)", key="other_name_in")
 
 with st.sidebar.form(key="reading_form", clear_on_submit=True):
     st.text_input("Bible Ref (Tham Chiếu)", key="ref_in")
@@ -56,58 +55,90 @@ with st.sidebar.form(key="reading_form", clear_on_submit=True):
 # --- MAIN PAGE ---
 st.title("Readings Register (Sổ Đọc Kinh Thánh)")
 
-if st.button("Refresh Page (Làm Mới)"):
-    st.rerun()
+# --- GLOBAL DASHBOARD FILTERS ---
+st.markdown("### 🔍 Dashboard Filters")
+f_col1, f_col2, f_col3 = st.columns([1, 1, 2])
 
-# --- DATA FETCHING (No Caching = Always Fresh) ---
+with f_col1:
+    start_date = st.date_input("Start Date", datetime.now().replace(day=1))
+with f_col2:
+    end_date = st.date_input("End Date", datetime.now())
+with f_col3:
+    # Dynamically read unique names present in the sheet for filtering options
+    selected_users = st.multiselect("Filter by User Name", options=USERS, default=[])
+
+# --- DATA PIPELINE ---
 def fetch_data():
     try:
         gc = gspread.service_account_from_dict(st.secrets["gcp_service_account"])
         sh = gc.open_by_url(SHEET_URL)
         df = pd.DataFrame(sh.worksheet("readings-register").get_all_records())
-        if 'Name' in df.columns: df = df.rename(columns={'Name': 'User'})
-        
-        # Data Sanitization
-        df['ChaptersRead'] = pd.to_numeric(df['ChaptersRead'], errors='coerce').fillna(0)
-        df['Timestamp'] = pd.to_datetime(df['Timestamp'], format='mixed', errors='coerce')
-        df['ParsedDate'] = df['Timestamp'].dt.date
+        if 'ChaptersRead' in df.columns:
+            df['ChaptersRead'] = pd.to_numeric(df['ChaptersRead'], errors='coerce').fillna(0).astype(int)
+        if 'Name' in df.columns: 
+            df = df.rename(columns={'Name': 'User'})
+        df['Timestamp'] = pd.to_datetime(df['Timestamp'], errors='coerce')
+        df["ParsedDate"] = df["Timestamp"].dt.date
         return df
     except:
         return pd.DataFrame()
 
-df = fetch_data()
+df_all = fetch_data()
 
-if not df.empty:
-    # --- 1. JOURNAL ---
+if not df_all.empty:
+    # Apply Timeframe Filters
+    filtered_df = df_all[(df_all["ParsedDate"] >= start_date) & (df_all["ParsedDate"] <= end_date)].copy()
+    
+    # Apply User Filter (if any are selected)
+    if selected_users:
+        filtered_df = filtered_df[filtered_df["User"].isin(selected_users)]
+
+    # --- 1. JOURNAL (With locked column widths) ---
     st.subheader("Reflection Journal (Nhật Ký)")
-    # Columns to show (Phone and ParsedDate omitted)
     cols_to_show = ['Timestamp', 'User', 'BibleReference', 'ChaptersRead', 'GodSpoke', 'GodObey']
-    st.dataframe(df.sort_values(by="Timestamp", ascending=False).head(10)[cols_to_show], use_container_width=True)
+    
+    if not filtered_df.empty:
+        st.dataframe(
+            filtered_df.sort_values(by="Timestamp", ascending=False)[cols_to_show],
+            use_container_width=True,
+            height=300,
+            column_config={
+                "Timestamp": st.column_config.TextColumn("Timestamp", width="medium"),
+                "User": st.column_config.TextColumn("User", width="small"),
+                "BibleReference": st.column_config.TextColumn("Ref", width="small"),
+                "ChaptersRead": st.column_config.NumberColumn("Chaps", width="small"),
+                "GodSpoke": st.column_config.TextColumn("God Spoke", width="large"),
+                "GodObey": st.column_config.TextColumn("To Obey", width="large"),
+            }
+        )
+    else:
+        st.info("No records found for the selected filter criteria.")
 
     # --- 2. PROGRESS TRACKING ---
     st.subheader("Progress Tracking (Tiến Độ)")
-    # Calculate days in current month automatically
-    now = datetime.now()
-    days_in_month = calendar.monthrange(now.year, now.month)[1]
     
-    summary = df.groupby("User").agg({"ChaptersRead": "sum", "Timestamp": "count"}).rename(columns={"Timestamp": "Sessions"}).reset_index()
-    summary["DaysRead"] = df.groupby("User")["ParsedDate"].nunique().values
-    summary["MissedDays"] = max(0, days_in_month - summary["DaysRead"])
-    
-    # Static Chart Traces (Prevents ambiguity errors)
-    fig = go.Figure()
-    fig.add_trace(go.Bar(x=summary["ChaptersRead"], y=summary["User"], name="Chapters", orientation='h', text=summary["ChaptersRead"].astype(int), textposition='inside'))
-    fig.add_trace(go.Bar(x=summary["Sessions"], y=summary["User"], name="Sessions", orientation='h', text=summary["Sessions"], textposition='inside'))
-    fig.add_trace(go.Bar(x=summary["DaysRead"], y=summary["User"], name="Days Read", orientation='h', text=summary["DaysRead"].astype(int), textposition='inside'))
-    fig.add_trace(go.Bar(x=summary["MissedDays"], y=summary["User"], name="Missed", orientation='h', text=summary["MissedDays"].astype(int), textposition='inside'))
-    
-    fig.update_layout(barmode='stack', margin=dict(t=20, b=20, l=0, r=0), font_color="white", paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)')
-    st.plotly_chart(fig, use_container_width=True)
-    
-    # --- 3. CONSISTENCY ---
-    st.subheader("Consistency % (Tỷ Lệ)")
-    summary["Consistency"] = ((summary["DaysRead"] / days_in_month) * 100).round(0).astype(int).astype(str) + "%"
-    st.dataframe(summary.set_index("User")[["Consistency"]].transpose(), use_container_width=True)
-    
+    if not filtered_df.empty:
+        summary = filtered_df.groupby("User").agg({"ChaptersRead": "sum", "Timestamp": "count"}).rename(columns={"Timestamp": "Sessions"}).reset_index()
+        days_read = filtered_df.groupby("User")["ParsedDate"].nunique().reset_index(name="DaysRead")
+        summary = summary.merge(days_read, on="User")
+        
+        # Calculate maximum possible days in the chosen date scope
+        days_in_scope = (end_date - start_date).days + 1
+        summary["MissedDays"] = (days_in_scope - summary["DaysRead"]).clip(lower=0)
+        
+        fig = go.Figure()
+        fig.add_trace(go.Bar(x=summary["ChaptersRead"], y=summary["User"], name="Chapters", orientation='h', text=summary["ChaptersRead"], textposition='inside'))
+        fig.add_trace(go.Bar(x=summary["Sessions"], y=summary["User"], name="Sessions", orientation='h', text=summary["Sessions"], textposition='inside'))
+        fig.add_trace(go.Bar(x=summary["DaysRead"], y=summary["User"], name="Days Read", orientation='h', text=summary["DaysRead"], textposition='inside'))
+        fig.add_trace(go.Bar(x=summary["MissedDays"], y=summary["User"], name="Missed", orientation='h', text=summary["MissedDays"], textposition='inside'))
+        fig.update_layout(barmode='stack', paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)', font_color="white", margin=dict(t=10, b=10))
+        st.plotly_chart(fig, use_container_width=True)
+        
+        # --- 3. CONSISTENCY ---
+        st.subheader("Consistency % (Tỷ Lệ)")
+        summary["Consistency"] = ((summary["DaysRead"] / days_in_scope) * 100).round(0).astype(int).astype(str) + "%"
+        st.dataframe(summary.set_index("User")[["Consistency"]].transpose(), use_container_width=True)
+    else:
+        st.info("No visualization available for empty datasets.")
 else:
-    st.write("No data found.")
+    st.write("No data found in database.")
