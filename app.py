@@ -31,13 +31,20 @@ st.markdown("""
 SHEET_URL = "https://docs.google.com/spreadsheets/d/1iPxF9ftWROX-_BbBBGKC3rkgRn5QcCIrvcbB3jVoH1g/edit?usp=sharing"
 USERS = ["Katelyn", "Thoa", "Ruth", "Sarah", "Tham", "Tina", "Hannah", "hs", "Others"]
 
+# --- MALAYSIA TIME HELPER ---
+# Converts the server's time cleanly to Malaysia Time (UTC + 8 hours)
+def get_malaysia_now():
+    return datetime.utcnow() + timedelta(hours=8)
+
 # --- CALLBACK ---
 def save_data():
     try:
         gc = gspread.service_account_from_dict(st.secrets["gcp_service_account"])
         sh = gc.open_by_url(SHEET_URL)
         ws = sh.worksheet("readings-register")
-        now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        
+        # Always record entry creation using clean UTC timestamps
+        now = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
         
         name = st.session_state.u_sel
         if name == "Others":
@@ -49,7 +56,7 @@ def save_data():
     except Exception as e:
         st.error(f"Save Error: {e}")
 
-# --- SIDEBAR (Standard Text Fallback for Sidebar Constraints) ---
+# --- SIDEBAR ---
 st.sidebar.title("Entry Form (Nhập Dữ Liệu)")
 u_sel = st.sidebar.selectbox("User (Người Dùng)", options=USERS, key="u_sel")
 if u_sel == "Others":
@@ -65,14 +72,17 @@ with st.sidebar.form(key="reading_form", clear_on_submit=True):
 # --- MAIN PAGE ---
 st.markdown("<h1><span class='en-txt'>Readings Register</span> <span class='vn-txt' style='font-size:2rem;'>(Sổ Đọc Kinh Thánh)</span></h1>", unsafe_allow_html=True)
 
+# Get current date context in Malaysia time zone
+malaysia_now = get_malaysia_now()
+
 # --- GLOBAL DASHBOARD FILTERS ---
 st.markdown("<h3 style='color:#00F0FF !important;'>🔍 Dashboard Filters</h3>", unsafe_allow_html=True)
 f_col1, f_col2, f_col3 = st.columns([1, 1, 2])
 
 with f_col1:
-    start_date = st.date_input("Start Date", datetime.now().replace(day=1))
+    start_date = st.date_input("Start Date", malaysia_now.replace(day=1))
 with f_col2:
-    end_date = st.date_input("End Date", datetime.now())
+    end_date = st.date_input("End Date", malaysia_now.date())
 with f_col3:
     selected_users = st.multiselect("Filter by User Name", options=USERS, default=[])
 
@@ -87,8 +97,8 @@ def fetch_data():
         if 'Name' in df.columns: 
             df = df.rename(columns={'Name': 'User'})
         
-        # Explicit +12 hours adjustment for Malaysian Time Zone
-        df['Timestamp'] = pd.to_datetime(df['Timestamp'], errors='coerce') + timedelta(hours=12)
+        # FIXED: Corrected offset from +12 to +8 hours to align accurately with Malaysia Time
+        df['Timestamp'] = pd.to_datetime(df['Timestamp'], errors='coerce') + timedelta(hours=8)
         df["ParsedDate"] = df["Timestamp"].dt.date
         return df
     except:
@@ -127,7 +137,7 @@ if not df_all.empty:
     else:
         st.info("No records found for the selected filter criteria.")
 
-    # --- 2. PROGRESS TRACKING (With HTML-colored Legends) ---
+    # --- 2. PROGRESS TRACKING ---
     st.markdown("<h2><span class='en-txt'>Progress Tracking</span> <span class='vn-txt' style='font-size:1.3rem;'>(Tiến Độ)</span></h2>", unsafe_allow_html=True)
     
     if not filtered_df.empty:
@@ -140,7 +150,6 @@ if not df_all.empty:
         
         fig = go.Figure()
         
-        # Color tags mapped inside trace names for bilingual legend styling
         fig.add_trace(go.Bar(x=summary["ChaptersRead"], y=summary["User"], 
                              name="Chapters <span style='color:#00F0FF;'>(Chương)</span>", 
                              orientation='h', text=summary["ChaptersRead"], textposition='inside'))
