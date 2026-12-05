@@ -39,7 +39,7 @@ def get_malaysia_now():
 # --- CALLBACK ---
 def save_data():
     try:
-        gc = gspread.service_account_from_dict(st.secrets["gcp_service_account"])
+        gc = gspread.service_account(filename="credentials.json")
         sh = gc.open_by_url(SHEET_URL)
         ws = sh.worksheet("readings-register")
         
@@ -89,7 +89,7 @@ with f_col3:
 # --- DATA PIPELINE ---
 def fetch_data():
     try:
-        gc = gspread.service_account_from_dict(st.secrets["gcp_service_account"])
+        gc = gspread.service_account(filename="credentials.json")
         sh = gc.open_by_url(SHEET_URL)
         df = pd.DataFrame(sh.worksheet("readings-register").get_all_records())
         if 'ChaptersRead' in df.columns:
