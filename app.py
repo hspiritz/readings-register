@@ -101,7 +101,8 @@ def fetch_data():
         df['Timestamp'] = pd.to_datetime(df['Timestamp'], errors='coerce') + timedelta(hours=8)
         df["ParsedDate"] = df["Timestamp"].dt.date
         return df
-    except:
+    except Exception as e:
+        st.error(f"Connection Error: {e}")
         return pd.DataFrame()
 
 df_all = fetch_data()
